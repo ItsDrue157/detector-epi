@@ -6,8 +6,8 @@ Coleta do COLETE PADRÃO (verde-limão com faixas refletivas) para re-treinar o 
     python coleta.py revisar   # 2. passa pelos vídeos novos: o modelo sugere a caixa e você confere
 
 Só o colete é rotulado (nenhum outro EPI). Nenhuma foto entra no dataset sem você ver. Treino e validação são separados POR
-VÍDEO (o 2º, 6º, 10º... vídeo de cada cenário vai para a validação), então a
-validação nunca tem fotos quase iguais às de treino.
+VÍDEO (o 1º vídeo com fotos de cada cenário vai para o treino; os seguintes, para
+a validação até ela ter ~25%), então a validação nunca tem fotos quase iguais às de treino.
 
 Depois:
     python treinar.py --dados dados_treino.yaml --modelo-base modelos/epi.pt --epocas 50
@@ -54,10 +54,16 @@ def cenario(video):
     return video.split("__")[0]
 
 
-def eh_validacao(video):
-    """O 2º, 6º, 10º... vídeo de cada cenário vai para a validação (~25%)."""
-    mesmos = sorted(v.stem for v in VIDEOS.glob(f"{cenario(video)}__*.mp4"))
-    return mesmos.index(video) % 4 == 1
+def split_do_video(video):
+    """Treino ou validação para um vídeo inteiro (nunca foto a foto).
+    Vídeo já começado continua onde está. Senão: se o cenário ainda não tem fotos
+    de treino, vai para o treino; depois, vai para a validação enquanto ela tiver
+    menos de ~25% das fotos do cenário."""
+    for split in ("train", "val"):
+        if any((DADOS / "images" / split).glob(f"{video}__*.jpg")):
+            return split
+    n = {s: len(list((DADOS / "images" / s).glob(f"{cenario(video)}__*.jpg"))) for s in ("train", "val")}
+    return "val" if n["train"] and n["val"] * 3 < n["train"] else "train"
 
 
 def linha_yolo(caixa, cl, w, h):
@@ -229,7 +235,7 @@ def revisar():
         if sair:
             break
         negativo = cenario(video.stem) == NEGATIVO
-        split = "val" if eh_validacao(video.stem) else "train"
+        split = split_do_video(video.stem)
         anterior = []  # caixas da última foto aceita deste vídeo
         for n, frame in fotos_do_video(video):
             nome = f"{video.stem}__{n:06d}"  # começa pelo cenário: sem_colete__... = exemplo negativo

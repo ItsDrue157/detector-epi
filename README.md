@@ -133,7 +133,7 @@ python coleta.py revisar    # o epi.pt sugere a caixa; você aceita, redesenha o
 
 Por que revisar: o modelo atual acha o colete padrão (verde-limão com faixas refletivas) com só 0,03 a 0,10 de confiança, confunde as costas dele com `C_eletrica` e acha as metades do colete aberto separadas. Rotular ao vivo com ele levaria esses erros para o treino. Por isso o modelo só **sugere** a caixa, e nenhuma foto entra no dataset sem revisão.
 
-- **Split por vídeo:** cada vídeo vai inteiro para treino ou para validação (o 2º, 6º, 10º... vídeo de cada cenário vai para a validação). Separar foto a foto colocaria fotos quase iguais dos dois lados e inflaria a métrica.
+- **Split por vídeo:** cada vídeo vai inteiro para treino ou para validação (o 1º vídeo com fotos de cada cenário vai para o treino; os seguintes vão para a validação até ela ter ~25% das fotos do cenário). Separar foto a foto colocaria fotos quase iguais dos dois lados e inflaria a métrica.
 - **Exemplos negativos:** o cenário `sem_colete` entra sem caixa de colete.
 - **No fim do treino**, o `treinar.py` mostra quantas fotos de boné ainda viram capacete, quantas fotos do colete padrão ficam sem colete e quantas `sem_colete` ganham um colete que não existe.
 

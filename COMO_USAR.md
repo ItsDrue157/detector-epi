@@ -105,7 +105,7 @@ python coleta.py revisar     # 2. confere foto por foto e salva no dados_colete/
 
 **1. Gravar.** Teclas `1` a `8` escolhem o cenário, `espaço` começa e para, `q` sai. Para outra câmera: `python coleta.py gravar 1`.
 - Grave vídeos de 20 a 40 s, com a pessoa se mexendo. Vários vídeos curtos valem mais que um longo.
-- Grave **pelo menos 2 vídeos por cenário** (o cenário fica verde na tela). O 2º vai para a validação; com um vídeo só, o cenário fica só no treino.
+- Grave **pelo menos 2 vídeos por cenário** (o cenário fica verde na tela). O 1º vídeo com fotos aceitas vai para o treino e os seguintes vão para a validação (até ela ter ~25% das fotos do cenário); com um vídeo só, o cenário fica só no treino. A tela de revisão mostra `[train]` ou `[val]`.
 - Cenários: `frente`, `costas`, `lado`, `aberto`, `longe`, `bracos`, `pouca_luz` e `sem_colete`.
 - `sem_colete` é a mesma pessoa **sem colete**, com objetos verde-limão no fundo se tiver. Ensina o modelo a não ver colete onde não tem.
 - Se der, troque de pessoa, de roupa por baixo e de lugar entre os vídeos.
