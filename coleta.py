@@ -5,7 +5,7 @@ Coleta do COLETE PADRÃO (verde-limão com faixas refletivas) para re-treinar o 
                                #    (outra câmera: python coleta.py gravar 1)
     python coleta.py revisar   # 2. passa pelos vídeos novos: o modelo sugere a caixa e você confere
 
-Nenhuma foto entra no dataset sem você ver. Treino e validação são separados POR
+Só o colete é rotulado (nenhum outro EPI). Nenhuma foto entra no dataset sem você ver. Treino e validação são separados POR
 VÍDEO (o 2º, 6º, 10º... vídeo de cada cenário vai para a validação), então a
 validação nunca tem fotos quase iguais às de treino.
 
@@ -43,7 +43,8 @@ NEGATIVO = "sem_colete"  # nunca recebe caixa de colete
 INTERVALO = 0.5        # segundos entre uma foto e outra do vídeo
 LIMIAR_REPETIDA = 6.0  # diferença média numa miniatura 32x32 abaixo disso = foto repetida
 CONF_COLETE = 0.02     # o modelo original acha o colete padrão com só 0.03-0.10
-CONF_OUTROS = 0.40     # capacete e outros EPIs que aparecem junto
+DETECTOR_PESSOA = "modelos/yolo26s.pt"  # acha a pessoa para o recorte ampliado
+CONF_PESSOA = 0.30
 # O modelo confunde o colete de costas com estes uniformes (amarelo com refletivo).
 CONFUNDIDAS = ("C_eletrica", "Operacional")
 CONF_CONFUNDIDAS = 0.25
@@ -170,18 +171,37 @@ def fotos_do_video(caminho):
     cap.release()
 
 
-def sugerir(modelo, frame, negativo, cls_colete, cls_confundidas):
-    """Caixas sugeridas pelo modelo: (coletes, outros), cada caixa = (x1, y1, x2, y2, classe)."""
-    r = modelo.predict(frame, conf=CONF_COLETE, verbose=False)[0]
-    coletes, outros = [], []
-    for caixa, cl, cf in zip(r.boxes.xyxy.tolist(), r.boxes.cls.int().tolist(), r.boxes.conf.tolist()):
-        if cl in cls_colete or (cl in cls_confundidas and cf >= CONF_CONFUNDIDAS):
-            coletes.append(caixa)  # C_eletrica/Operacional aqui = o colete padrão de costas
-        elif cf >= CONF_OUTROS and cl not in cls_confundidas:
-            outros.append((*caixa, cl))
-    if negativo:
-        coletes = []
-    return [(*c, cls_colete[0]) for c in juntar_caixas(coletes)], outros
+def iou(a, b):
+    x1, y1, x2, y2 = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0, x2 - x1) * max(0, y2 - y1)
+    return inter / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter + 1e-9)
+
+
+def achar_coletes(modelo, imagem, cls_colete, cls_confundidas, dx=0, dy=0):
+    """[(x1, y1, x2, y2, conf)] dos coletes numa imagem; dx/dy levam o recorte de volta à foto."""
+    r = modelo.predict(imagem, conf=CONF_COLETE, verbose=False)[0]
+    return [(x1 + dx, y1 + dy, x2 + dx, y2 + dy, cf)
+            for (x1, y1, x2, y2), cl, cf in zip(r.boxes.xyxy.tolist(), r.boxes.cls.int().tolist(), r.boxes.conf.tolist())
+            if cl in cls_colete or (cl in cls_confundidas and cf >= CONF_CONFUNDIDAS)]
+
+
+def sugerir(modelo, detector_pessoa, frame, cls_colete, cls_confundidas):
+    """Caixas de colete sugeridas: [(x1, y1, x2, y2)].
+    Roda o modelo na foto inteira e também num recorte ampliado de cada pessoa: de longe
+    ou de lado, o colete fica pequeno demais e o modelo só o acha no recorte."""
+    h, w = frame.shape[:2]
+    candidatas = achar_coletes(modelo, frame, cls_colete, cls_confundidas)
+    pessoas = detector_pessoa.predict(frame, conf=CONF_PESSOA, classes=[0], verbose=False)[0]
+    for x1, y1, x2, y2 in pessoas.boxes.xyxy.tolist():
+        mx, my = (x2 - x1) * 0.15, (y2 - y1) * 0.05  # folga para não cortar o colete
+        a, b, c, d = int(max(0, x1 - mx)), int(max(0, y1 - my)), int(min(w, x2 + mx)), int(min(h, y2 + my))
+        candidatas += achar_coletes(modelo, frame[b:d, a:c], cls_colete, cls_confundidas, a, b)
+    # a mesma caixa achada na foto e no recorte: fica a mais confiante
+    escolhidas = []
+    for c in sorted(candidatas, key=lambda c: -c[4]):
+        if all(iou(c, e) < 0.3 for e in escolhidas):
+            escolhidas.append(c)
+    return juntar_caixas([c[:4] for c in escolhidas])
 
 
 def revisar():
@@ -194,6 +214,7 @@ def revisar():
     modelo = YOLO(MODELO)
     cls_colete = [i for i, n in modelo.names.items() if categoria_da_classe(n) == "colete"]
     cls_confundidas = [i for i, n in modelo.names.items() if n in CONFUNDIDAS]
+    detector_pessoa = YOLO(DETECTOR_PESSOA)
     for split in ("train", "val"):
         (DADOS / "images" / split).mkdir(parents=True, exist_ok=True)
         (DADOS / "labels" / split).mkdir(parents=True, exist_ok=True)
@@ -209,24 +230,28 @@ def revisar():
             break
         negativo = cenario(video.stem) == NEGATIVO
         split = "val" if eh_validacao(video.stem) else "train"
+        anterior = []  # caixas da última foto aceita deste vídeo
         for n, frame in fotos_do_video(video):
             nome = f"{video.stem}__{n:06d}"  # começa pelo cenário: sem_colete__... = exemplo negativo
             if nome in vistas:
                 continue
             h, w = frame.shape[:2]
             escala = min(1.0, 1280 / w, 720 / h)
-            coletes, outros = sugerir(modelo, frame, negativo, cls_colete, cls_confundidas)
+            coletes, da_anterior = [], False
+            if not negativo:
+                coletes = sugerir(modelo, detector_pessoa, frame, cls_colete, cls_confundidas)
+                if not coletes and anterior:  # nada achado: sugere a caixa da foto anterior
+                    coletes, da_anterior = anterior, True
             while True:
                 tela = cv2.resize(frame, None, fx=escala, fy=escala)
-                for x1, y1, x2, y2, cl in coletes:
+                for x1, y1, x2, y2 in coletes:
                     cv2.rectangle(tela, (int(x1 * escala), int(y1 * escala)), (int(x2 * escala), int(y2 * escala)),
-                                  VERDE, 3)
-                for x1, y1, x2, y2, cl in outros:
-                    cv2.rectangle(tela, (int(x1 * escala), int(y1 * escala)), (int(x2 * escala), int(y2 * escala)),
-                                  CINZA, 1)
+                                  AMARELO if da_anterior else VERDE, 3)
                 topo = f"{video.stem} [{split}]" + ("  SEM COLETE: aceite sem caixa" if negativo else "")
-                if not coletes and not negativo:
-                    topo += "  colete nao achado: aperte r"
+                if da_anterior:
+                    topo += "  AMARELA = caixa da foto anterior: confira"
+                elif not coletes and not negativo:
+                    topo += "  colete nao achado: aperte r (desenhar) ou d (descartar)"
                 texto_com_fundo(tela, topo, (10, 28), AMARELO, escala=0.6)
                 texto_com_fundo(tela, ajuda, (10, tela.shape[0] - 12), AMARELO, escala=0.5)
                 cv2.imshow(janela, tela)
@@ -234,12 +259,14 @@ def revisar():
                 if tecla == ord("r") and not negativo:
                     caixas = cv2.selectROIs(janela, cv2.resize(frame, None, fx=escala, fy=escala), showCrosshair=False)
                     if len(caixas):  # ESC sem desenhar nada mantém a sugestão
-                        coletes = [(x / escala, y / escala, (x + bw) / escala, (y + bh) / escala, cls_colete[0])
+                        coletes = [(x / escala, y / escala, (x + bw) / escala, (y + bh) / escala)
                                    for x, y, bw, bh in caixas]
-                elif tecla in (13, 10, ord(" ")):  # aceitar
+                        da_anterior = False
+                elif tecla in (13, 10, ord(" ")) and (coletes or negativo):  # aceitar (sem caixa: só no sem_colete)
                     cv2.imwrite(str(DADOS / "images" / split / f"{nome}.jpg"), frame)
                     (DADOS / "labels" / split / f"{nome}.txt").write_text(
-                        "\n".join(linha_yolo(c[:4], c[4], w, h) for c in coletes + outros), encoding="utf-8")
+                        "\n".join(linha_yolo(c, cls_colete[0], w, h) for c in coletes), encoding="utf-8")
+                    anterior = coletes
                     aceitas += 1
                     break
                 elif tecla == ord("d"):

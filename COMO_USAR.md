@@ -113,7 +113,11 @@ python coleta.py revisar     # 2. confere foto por foto e salva no dados_colete/
 **2. Revisar.** Passa pelos vídeos novos, uma foto a cada meio segundo (pulando as repetidas, de pessoa parada). O `modelos/epi.pt` desenha a caixa do colete em verde:
 - `ENTER` aceita e salva, `r` redesenha (arraste uma caixa por colete, `ENTER` a cada uma, `ESC` termina), `d` descarta, `q` sai.
 - **Caixa boa = justa no colete**, do ombro até a barra, sem pegar braço nem fundo.
-- **Costas:** quando o modelo diz `C_eletrica` ou `Operacional` (uniformes parecidos), a caixa vira colete. **Aberto:** as duas metades viram uma caixa só.
+- **Costas:** quando o modelo diz `C_eletrica` ou `Operacional` (uniformes parecidos), a caixa vira colete. **Aberto:** as duas metades viram uma caixa só (se vier só uma metade, aperte `r`).
+- **Longe e de lado:** além da foto inteira, o modelo olha um recorte ampliado de cada pessoa, e é assim que ele acha o colete pequeno.
+- **Caixa amarela** = o modelo não achou nada e repetiu a caixa da foto anterior do mesmo vídeo. Se estiver certa, `ENTER`; senão, `r`.
+- Sem caixa num cenário com colete, o `ENTER` não salva: desenhe com `r` ou descarte com `d`.
+- Só o colete é rotulado (capacete e outros EPIs não entram).
 - No cenário `sem_colete` não aparece caixa de colete: é só aceitar (ou descartar).
 - Pode parar quando quiser: na próxima vez ele continua de onde parou.
 - A foto aceita vai direto para o `dados_colete/`, e o `dados_treino.yaml` é atualizado no fim.
