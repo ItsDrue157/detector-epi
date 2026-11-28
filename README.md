@@ -139,6 +139,25 @@ Por que revisar: o modelo atual acha o colete padrão (verde-limão com faixas r
 
 O passo a passo completo está no `COMO_USAR.md`.
 
+### Regras do treino (git)
+
+O treino roda **só na máquina com a RTX**. As outras máquinas coletam e revisam fotos.
+
+| Quem | Faz | Sobe para o git |
+|---|---|---|
+| Quem coleta | `coleta.py gravar` e `revisar` | `dados_colete/` e `dados_treino.yaml` |
+| Máquina da RTX | `git pull`, depois `treinar.py` | `modelos/epi.pt` e o relatório copiado para `tcc/` |
+
+- **Antes de treinar, `git pull`**, para treinar com todas as fotos revisadas.
+- **Um treino por vez.** Avise o grupo antes de começar, para ninguém subir outro `epi.pt` no meio.
+- **Depois de treinar, suba logo o `modelos/epi.pt`**, para todo mundo revisar com o modelo novo:
+  ```bash
+  git add modelos/epi.pt && git commit -m "modelo re-treinado com o colete padrão" && git push
+  ```
+- **Não vão para o git** (o `.gitignore` já barra): `treinos/` e `runs/` (saídas do treino, grandes), `modelos/epi_backup.pt` (o histórico do git já guarda o modelo anterior), `modelos/*.onnx` (exportações que dá para gerar de novo) e `coleta_colete/` (vídeos brutos).
+- Para voltar ao modelo anterior, use o histórico: `git log -- modelos/epi.pt` e `git checkout <commit> -- modelos/epi.pt`.
+- Ferramentas para acompanhar os treinos (MLflow, DVC, Git LFS...): veja [`docs/frameworks-treino-local.md`](docs/frameworks-treino-local.md).
+
 ## Licença
 
 O código e os modelos da Ultralytics usam a licença AGPL-3.0. O dataset de EPI é CC BY 4.0 (Roboflow, anderson-vlsev/epi-d4clr). Para uso comercial em software fechado, confira as condições de licença da Ultralytics.

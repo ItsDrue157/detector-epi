@@ -16,3 +16,9 @@ runs/
 
 # trabalho bruto da coleta (vídeos e fotos grandes)
 coleta_colete/
+
+# modelos: só o epi.pt (e os detectores de pessoa) vão para o git.
+# O backup é local (o histórico do git já guarda o modelo anterior) e os
+# .onnx são exportações que podem ser geradas de novo.
+modelos/epi_backup.pt
+modelos/*.onnx
