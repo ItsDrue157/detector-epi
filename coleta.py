@@ -33,7 +33,6 @@ CENARIOS = [  # (nome, dica). O nome vira o começo do nome de cada vídeo.
     ("costas", "de costas (o X refletivo)"),
     ("lado", "de lado, os dois lados"),
     ("aberto", "colete aberto, de frente"),
-    ("longe", "a 3-5 m da camera"),
     ("bracos", "bracos levantados ou cruzados"),
     ("pouca_luz", "luz fraca ou contra a janela"),
     ("sem_colete", "SEM colete (exemplo negativo)"),
@@ -112,7 +111,7 @@ def gravar(fonte):
     fps = cap.get(cv2.CAP_PROP_FPS)
     fps = fps if 5 <= fps <= 60 else 20
     escolhido, gravador, inicio = 0, None, 0.0
-    print("\n1-8 escolhe o cenário | espaço começa/para | q sai")
+    print("\n1-7 escolhe o cenário | espaço começa/para | q sai")
     print("Grave 20 a 40 s por vídeo, com a pessoa se mexendo. Faça 2 ou mais vídeos por cenário.\n")
     while True:
         ok, frame = cap.read()

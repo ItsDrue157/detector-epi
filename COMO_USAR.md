@@ -103,10 +103,10 @@ python coleta.py gravar      # 1. grava vídeos curtos por cenário
 python coleta.py revisar     # 2. confere foto por foto e salva no dados_colete/
 ```
 
-**1. Gravar.** Teclas `1` a `8` escolhem o cenário, `espaço` começa e para, `q` sai. Para outra câmera: `python coleta.py gravar 1`.
+**1. Gravar.** Teclas `1` a `7` escolhem o cenário, `espaço` começa e para, `q` sai. Para outra câmera: `python coleta.py gravar 1`.
 - Grave vídeos de 20 a 40 s, com a pessoa se mexendo. Vários vídeos curtos valem mais que um longo.
 - Grave **pelo menos 2 vídeos por cenário** (o cenário fica verde na tela). O 1º vídeo com fotos aceitas vai para o treino e os seguintes vão para a validação (até ela ter ~25% das fotos do cenário); com um vídeo só, o cenário fica só no treino. A tela de revisão mostra `[train]` ou `[val]`.
-- Cenários: `frente`, `costas`, `lado`, `aberto`, `longe`, `bracos`, `pouca_luz` e `sem_colete`.
+- Cenários: `frente`, `costas`, `lado`, `aberto`, `bracos`, `pouca_luz` e `sem_colete`.
 - `sem_colete` é a mesma pessoa **sem colete**, com objetos verde-limão no fundo se tiver. Ensina o modelo a não ver colete onde não tem.
 - Se der, troque de pessoa, de roupa por baixo e de lugar entre os vídeos.
 
@@ -114,7 +114,7 @@ python coleta.py revisar     # 2. confere foto por foto e salva no dados_colete/
 - `ENTER` aceita e salva, `r` redesenha (arraste uma caixa por colete, `ENTER` a cada uma, `ESC` termina), `d` descarta, `q` sai.
 - **Caixa boa = justa no colete**, do ombro até a barra, sem pegar braço nem fundo.
 - **Costas:** quando o modelo diz `C_eletrica` ou `Operacional` (uniformes parecidos), a caixa vira colete. **Aberto:** as duas metades viram uma caixa só (se vier só uma metade, aperte `r`).
-- **Longe e de lado:** além da foto inteira, o modelo olha um recorte ampliado de cada pessoa, e é assim que ele acha o colete pequeno.
+- **De lado:** além da foto inteira, o modelo olha um recorte ampliado de cada pessoa, e é assim que ele acha o colete pequeno.
 - **Caixa amarela** = o modelo não achou nada e repetiu a caixa da foto anterior do mesmo vídeo. Se estiver certa, `ENTER`; senão, `r`.
 - Sem caixa num cenário com colete, o `ENTER` não salva: desenhe com `r` ou descarte com `d`.
 - Só o colete é rotulado (capacete e outros EPIs não entram).
