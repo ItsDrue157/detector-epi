@@ -120,8 +120,8 @@ python treinar.py --dados dados_treino.yaml --modelo-base modelos/epi.pt --epoca
 | `--dados caminho/data.yaml` | dataset a usar (formato YOLO, ex.: exportado do Roboflow) |
 | `--modelo-base modelos/epi.pt` | parte do modelo atual em vez de começar do zero |
 | `--epocas 50` | número de épocas |
-| `--batch 8` | se der erro de memória (CUDA out of memory) |
-| `--workers 0` | se der erro de multiprocessing no Windows |
+| `--batch 4` | se travar ou der erro de memória (o padrão é 8, que cabe numa placa de 8 GB) |
+| `--workers 0` | gasta menos RAM (o padrão é 2) ou se der erro de multiprocessing no Windows |
 | `--retomar` | continua um treino que foi interrompido |
 
 ### Coletar fotos do colete padrão

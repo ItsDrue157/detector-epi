@@ -353,10 +353,10 @@ def main():
                     help="YAML do dataset (padrão: Construction-PPE, baixado automaticamente)")
     ap.add_argument("--epocas", type=int, default=100)
     ap.add_argument("--imgsz", type=int, default=640)
-    ap.add_argument("--batch", type=int, default=16, help="diminua (8, 4) se faltar memória")
+    ap.add_argument("--batch", type=int, default=8, help="fotos por lote na VRAM. 8 cabe folgado em 8 GB; use 4 se travar")
     ap.add_argument("--paciencia", type=int, default=25, help="para antes se não melhorar por N épocas")
     ap.add_argument("--dispositivo", default=None, help="'cpu' ou '0' (NVIDIA). Padrão: automático")
-    ap.add_argument("--workers", type=int, default=4, help="use 0 se der erro no Windows")
+    ap.add_argument("--workers", type=int, default=2, help="processos da CPU que preparam as fotos (cada um gasta ~1 GB de RAM). 0 = mínimo")
     ap.add_argument("--nome", default="epi", help="nome da pasta do treino em treinos/")
     ap.add_argument("--retomar", action="store_true", help="retoma o último treino com este --nome")
     ap.add_argument("--log-completo", action="store_true", help="mostra também o log original do YOLO")
@@ -399,6 +399,7 @@ def main():
                 patience=args.paciencia,
                 device=dispositivo,
                 workers=args.workers,
+                cache=False,  # não guarda o dataset na RAM
                 project=str(Path("treinos").resolve()),
                 name=args.nome,
                 exist_ok=True,
