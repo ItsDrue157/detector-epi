@@ -1,0 +1,198 @@
+import hashlib, sys, types
+from pathlib import Path
+import numpy as np
+import pytest
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import detectar_epi as de
+from detectar_epi import Deteccao, StatusPessoa, avaliar_pessoas, categoria_da_classe, processar_frame
+
+AMBOS = {"capacete", "colete"}
+
+def det(cat, x1, y1, x2, y2, conf=0.9, nome=None):
+    return Deteccao(np.array([x1, y1, x2, y2], dtype=np.float32), conf, cat, nome or cat)
+
+def md5(frame):
+    return hashlib.md5(frame.tobytes()).hexdigest()
+
+PESSOA = det("pessoa", 100, 100, 200, 300)
+CAPACETE = det("capacete", 140, 100, 160, 120, nome="helmet")
+COLETE = det("colete", 130, 180, 170, 220, nome="vest")
+
+@pytest.mark.parametrize("nome,esperado", [
+    ("helmet", "capacete"), ("NO-Hardhat", "sem_capacete"), ("Safety Vest", "colete"),
+    ("NO-Safety Vest", "sem_colete"), ("head", None), ("person", "pessoa"),
+    ("no_helmet", "sem_capacete"), ("helmet_off", "sem_capacete"), ("vest_off", "sem_colete"),
+    ("Hardhat-on", "capacete"), ("without vest", "sem_colete"), ("Person with helmet", "pessoa"),
+    ("sem capacete", "sem_capacete"), ("nohelmet", "sem_capacete"), ("novest", "sem_colete"),
+    ("Colete", "colete"), ("Balaclava", None)])
+def test_categoria_da_classe(nome, esperado):
+    assert categoria_da_classe(nome) == esperado
+
+def test_ids_da_categoria():
+    assert de.ids_da_categoria({0: "helmet", 1: "person", 2: "Hardhat"}, "capacete") == [0, 2]
+
+def test_pessoa_com_capacete_e_colete():
+    status, orfas = avaliar_pessoas([PESSOA, CAPACETE, COLETE])
+    assert [s.faltando(AMBOS) for s in status] == [[]] and orfas == []
+
+def test_capacete_fora_da_cabeca_nao_conta():
+    status, _ = avaliar_pessoas([PESSOA, det("capacete", 140, 250, 160, 270), COLETE])
+    assert status[0].faltando(AMBOS) == ["capacete"]
+
+def test_sem_capacete_mais_confiante_vence():
+    status, _ = avaliar_pessoas([PESSOA, det("capacete", 140, 100, 160, 120, conf=0.5),
+                                 det("sem_capacete", 140, 100, 160, 120, conf=0.8)])
+    assert status[0].faltando({"capacete"}) == ["capacete"]
+
+def test_empate_favorece_com_capacete():
+    status, _ = avaliar_pessoas([PESSOA, det("capacete", 140, 100, 160, 120, conf=0.7),
+                                 det("sem_capacete", 140, 100, 160, 120, conf=0.7)])
+    assert status[0].faltando({"capacete"}) == []
+
+def test_orfas_sao_so_sem_epi_fora_das_pessoas():
+    longe_sem = det("sem_capacete", 490, 490, 510, 510)
+    _, orfas = avaliar_pessoas([PESSOA, longe_sem, det("capacete", 590, 590, 610, 610)])
+    assert orfas == [longe_sem]
+
+def test_epi_conta_para_duas_pessoas_comportamento_atual():
+    # Bug 3 da análise, mantido de propósito nesta refatoração.
+    vizinha = det("pessoa", 195, 100, 295, 300)
+    status, _ = avaliar_pessoas([PESSOA, vizinha, det("capacete", 190, 100, 200, 120)])
+    assert [s.faltando({"capacete"}) for s in status] == [[], []]
+
+def test_faltando_respeita_exigir():
+    s = StatusPessoa(caixa=PESSOA.caixa, capacete=False, colete=True)
+    assert s.faltando({"colete"}) == [] and s.faltando(AMBOS) == ["capacete"]
+
+class FakeDetector:
+    def detectar(self, frame):
+        uteis = [PESSOA, CAPACETE, det("sem_colete", 590, 590, 610, 610),
+                 det("sem_capacete", 690, 590, 710, 610)]
+        return uteis, [det("outra", 800, 100, 840, 140, nome="Balaclava")]
+
+def test_contagem_exigindo_so_capacete():
+    frame = np.zeros((720, 1280, 3), np.uint8)
+    assert tuple(processar_frame(FakeDetector(), frame, {"capacete"})) == (1, 1, 1, 0)
+
+def test_contagem_exigindo_ambos():
+    frame = np.zeros((720, 1280, 3), np.uint8)
+    assert tuple(processar_frame(FakeDetector(), frame, AMBOS)) == (1, 3, 1, 2)
+
+HASH_DESENHO = "e3f5d9c8fe1cefc5d602dff554b1d367"
+HASH_PAUSADO = "a279e7e540a654c66fdb6dcf1d5c698e"
+
+def test_desenho_igual_ao_original():
+    frame = np.zeros((720, 1280, 3), np.uint8)
+    processar_frame(FakeDetector(), frame, AMBOS)
+    de.desenhar_painel(frame, 12.3, 1, 3, AMBOS, True, False)
+    assert md5(frame) == HASH_DESENHO
+
+def test_painel_pausado_igual_ao_original():
+    frame = np.full((720, 1280, 3), 90, np.uint8)
+    de.desenhar_painel(frame, 7.5, 0, 0, {"colete"}, False, True)
+    assert md5(frame) == HASH_PAUSADO
+
+def test_registro_csv_intervalo_e_bipe(tmp_path, monkeypatch):
+    bipes = []
+    monkeypatch.setattr(de, "bipe", lambda: bipes.append(1))
+    reg = de.RegistroOcorrencias(tmp_path, intervalo_s=5.0, som=True)
+    frame = np.zeros((10, 10, 3), np.uint8)
+    assert reg.registrar(frame, 2, 1, 0) is True
+    assert reg.registrar(frame, 2, 1, 0) is False          # dentro do intervalo
+    assert reg.registrar(frame, 0, 0, 0, forcar=True) is True
+    assert reg.registrar(frame, 2, 1, 0) is False          # bug 2: o forçado zerou o intervalo
+    linhas = (tmp_path / "registro.csv").read_text(encoding="utf-8").splitlines()
+    assert linhas[0] == "data_hora;pessoas;sem_capacete;sem_colete;imagem"
+    assert [l.split(";")[1:4] for l in linhas[1:]] == [["2", "1", "0"], ["0", "0", "0"]]
+    assert all((tmp_path / l.split(";")[4]).exists() for l in linhas[1:]) and bipes == [1]
+
+def test_registro_nao_reescreve_cabecalho(tmp_path):
+    (tmp_path / "registro.csv").write_text("antigo\n", encoding="utf-8")
+    de.RegistroOcorrencias(tmp_path, 5.0, som=False)
+    assert (tmp_path / "registro.csv").read_text(encoding="utf-8") == "antigo\n"
+
+class FakeCap:
+    def __init__(self, frames):
+        self.frames, self.liberada = list(frames), False
+    def read(self):
+        return (True, self.frames.pop(0)) if self.frames else (False, None)
+    def release(self):
+        self.liberada = True
+
+def test_captura_ao_vivo_entrega_frames_e_fim():
+    cap = de.CapturaAoVivo(FakeCap(["f1", "f2"]))
+    cap.thread.join(timeout=1)                 # a thread leu tudo e parou no fim
+    assert cap.read() == (False, None)         # só o estado mais recente fica guardado
+    cap.release()
+    assert cap.cap.liberada
+
+class FakeArray:
+    def __init__(self, v): self.v = np.array(v)
+    def cpu(self): return self
+    def numpy(self): return self.v
+
+class FakeYOLO:
+    """names e caixas dependem do nome do arquivo: 'pessoa' -> só person."""
+    chamadas = []
+    def __init__(self, caminho):
+        self.caminho = caminho
+        if "pessoa" in caminho:
+            self.names, self.saida = {0: "person"}, ([[100, 100, 200, 300]], [0.8], [0])
+        elif "comperson" in caminho:
+            self.names = {0: "helmet", 1: "person"}
+            self.saida = ([[140, 100, 160, 120], [100, 100, 200, 300]], [0.9, 0.8], [0, 1])
+        else:
+            self.names = {0: "helmet", 1: "NO-Hardhat", 2: "vest", 3: "Balaclava"}
+            self.saida = ([[140, 100, 160, 120], [0, 0, 9, 9], [130, 180, 170, 220], [5, 5, 9, 9]],
+                          [0.6, 0.6, 0.9, 0.9], [0, 1, 2, 3])
+    def predict(self, frame, **kw):
+        FakeYOLO.chamadas.append((self.caminho, kw))
+        xyxy, conf, cls = self.saida
+        boxes = types.SimpleNamespace(xyxy=FakeArray(xyxy), conf=FakeArray(conf), cls=FakeArray(cls))
+        return [types.SimpleNamespace(boxes=boxes)]
+
+@pytest.fixture
+def yolo_falso(monkeypatch):
+    FakeYOLO.chamadas = []
+    monkeypatch.setitem(sys.modules, "ultralytics", types.SimpleNamespace(YOLO=FakeYOLO))
+
+def perfil_teste(tmp_path, pessoa_a_cada=3):
+    arq = tmp_path / "pessoa.pt"; arq.write_bytes(b"")
+    return {"dispositivo": "cpu", "imgsz": 480, "modelo_pessoa": arq, "pessoa_a_cada": pessoa_a_cada}
+
+def criar_detector(caminho_modelo, perfil, conf_categoria=None):
+    # Único ponto que conhece a assinatura do construtor (a Task 4 muda só aqui).
+    return de.DetectorEPI(caminho_modelo, de.CONF, de.IOU, perfil["imgsz"], perfil["dispositivo"],
+                          perfil["modelo_pessoa"], conf_categoria, perfil["pessoa_a_cada"])
+
+def test_detector_filtra_classes_e_confianca(yolo_falso, tmp_path):
+    d = criar_detector("epi.pt", perfil_teste(tmp_path), {"capacete": 0.7, "colete": None})
+    assert d.classes_usadas == [0, 1, 2]
+    uteis, outras = d.detectar(np.zeros((10, 10, 3), np.uint8))
+    assert [u.categoria for u in uteis] == ["sem_capacete", "colete", "pessoa"]   # helmet 0.6 < 0.7
+    assert [(o.categoria, o.nome) for o in outras] == [("outra", "Balaclava")]
+    assert FakeYOLO.chamadas[0][1] == {"conf": de.CONF, "iou": de.IOU, "imgsz": 480, "device": "cpu",
+                                       "classes": [0, 1, 2], "verbose": False}
+
+def test_detector_pessoa_a_cada_n_frames(yolo_falso, tmp_path):
+    d = criar_detector("epi.pt", perfil_teste(tmp_path, pessoa_a_cada=3))
+    resultados = [d.detectar(np.zeros((10, 10, 3), np.uint8))[0] for _ in range(4)]
+    assert sum("pessoa.pt" in c for c, _ in FakeYOLO.chamadas) == 2              # frames 0 e 3
+    assert all(any(u.categoria == "pessoa" for u in r) for r in resultados)      # 1 e 2 reaproveitam
+
+def test_modelo_com_pessoa_dispensa_auxiliar(yolo_falso, tmp_path):
+    d = criar_detector("epi_comperson.pt", perfil_teste(tmp_path))
+    uteis, _ = d.detectar(np.zeros((10, 10, 3), np.uint8))
+    assert d.modelo_pessoa is None and [u.categoria for u in uteis] == ["capacete", "pessoa"]
+
+IMAGEM_REAL = de.DADOS / "datasets" / "colete" / "images" / "val" / "aberto__20261128_182243__000030.jpg"
+HASH_REAL = "3e8061dfc62bfc7e5643ade3ce954592"
+CONTAGEM_REAL = (1, 1, 1, 0)
+
+@pytest.mark.skipif(not (de.MODELO_EPI.exists() and IMAGEM_REAL.exists()), reason="sem modelo/imagem")
+def test_modelo_real_mesmo_resultado():
+    import cv2
+    detector = criar_detector(de.MODELO_EPI, de.PERFIS["cpu"], {"capacete": de.CONF_CAPACETE, "colete": de.CONF_COLETE})
+    frame = cv2.imread(str(IMAGEM_REAL))
+    assert tuple(processar_frame(detector, frame, AMBOS)) == CONTAGEM_REAL
+    assert md5(frame) == HASH_REAL
