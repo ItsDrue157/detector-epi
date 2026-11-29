@@ -1,25 +1,24 @@
+# ambiente Python e caches
 venv/
 __pycache__/
 *.pyc
-*.bak
-
-# fotos e registros de alertas
-ocorrencias/*
-!ocorrencias/.gitkeep
-
-# saídas de treino
-treinos/
-runs/
+.pytest_cache/
 
 # cache de rótulos gerado pelo YOLO
 *.cache
 
-# trabalho bruto da coleta (vídeos e fotos grandes)
-coleta_colete/
-coleta_capacete/
+# fotos e registro dos alertas (criada no 1º alerta)
+programa/ocorrencias/
 
-# modelos: só o epi.pt (e os detectores de pessoa) vão para o git.
-# O backup é local (o histórico do git já guarda o modelo anterior) e os
-# .onnx são exportações que podem ser geradas de novo.
-modelos/epi_backup.pt
-modelos/*.onnx
+# modelos: só o yolo26s_epi.pt e os detectores de pessoa vão para o git.
+# O backup é local (o histórico do git já guarda o anterior) e os .onnx
+# são exportações que dá para gerar de novo.
+programa/modelos/*_backup.pt
+programa/modelos/*.onnx
+
+# saídas de treino (grandes)
+dados/treinos/
+runs/
+
+# vídeos brutos da coleta (grandes)
+dados/coleta/
