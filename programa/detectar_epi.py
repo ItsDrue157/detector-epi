@@ -30,7 +30,7 @@ import re
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -93,21 +93,34 @@ PALAVRAS_CAPACETE = ("helmet", "hardhat", "hard_hat", "capacete")
 PALAVRAS_COLETE = ("vest", "jacket", "colete")
 PALAVRAS_PESSOA = ("person", "worker", "pessoa", "trabalhador")
 
+# Prefixos de "sem EPI" (NO-Hardhat, sem_capacete...) e nomes em que o prefixo vem
+# colado, sem separador, que o regex não pegaria.
+PREFIXOS_NEGATIVOS = ("no", "sem", "without", "not", "missing")
+NOMES_NEGATIVOS_COLADOS = ("nohelmet", "nohardhat", "novest")
+_REGEX_NEGATIVO = re.compile("^(" + "|".join(PREFIXOS_NEGATIVOS) + ")_")
+
+
+def _eh_negativo(nome_normalizado: str) -> bool:
+    """True se o nome (já em minúsculas, separado por "_") indica ausência do EPI."""
+    return (
+        bool(_REGEX_NEGATIVO.match(nome_normalizado))
+        or nome_normalizado.endswith("_off")
+        or nome_normalizado in NOMES_NEGATIVOS_COLADOS
+    )
+
 
 def categoria_da_classe(nome: str) -> str | None:
     """Converte o nome de uma classe em: capacete, sem_capacete, colete,
     sem_colete, pessoa ou None (classe ignorada)."""
     n = re.sub(r"[^a-z]+", "_", nome.lower()).strip("_")
-    negativo = bool(re.match(r"^(no|sem|without|not|missing)_", n)) or n.endswith("_off")
-    if n in ("nohelmet", "nohardhat", "novest"):
-        negativo = True
 
+    # "person" primeiro: tem de vencer qualquer palavra de EPI no mesmo nome.
     if any(p in n for p in PALAVRAS_PESSOA):
         return "pessoa"
     if any(p in n for p in PALAVRAS_CAPACETE):
-        return "sem_capacete" if negativo else "capacete"
+        return "sem_capacete" if _eh_negativo(n) else "capacete"
     if any(p in n for p in PALAVRAS_COLETE):
-        return "sem_colete" if negativo else "colete"
+        return "sem_colete" if _eh_negativo(n) else "colete"
     return None
 
 
@@ -137,15 +150,12 @@ class StatusPessoa:
     caixa: np.ndarray
     capacete: bool = False
     colete: bool = False
-    viu_sem_capacete: bool = False
-    viu_sem_colete: bool = False
-    itens: list[Deteccao] = field(default_factory=list)
 
     def faltando(self, exigir: set[str]) -> list[str]:
         falta = []
-        if "capacete" in exigir and (not self.capacete or self.viu_sem_capacete):
+        if "capacete" in exigir and not self.capacete:
             falta.append("capacete")
-        if "colete" in exigir and (not self.colete or self.viu_sem_colete):
+        if "colete" in exigir and not self.colete:
             falta.append("colete")
         return falta
 
@@ -153,10 +163,32 @@ class StatusPessoa:
 # --------------------------------------------------------------------------- #
 # Lógica de associação EPI -> pessoa
 # --------------------------------------------------------------------------- #
+# Regiões em frações da altura da pessoa, a partir do topo da caixa. A cabeça passa
+# um pouco do topo porque o capacete costuma sobressair da caixa da pessoa.
+MARGEM_LATERAL = 0.15            # fração da largura, para os dois lados
+FAIXA_CABECA = (-0.15, 0.40)
+FAIXA_TRONCO = (0.10, 0.85)
+
+
 def _dentro(ponto, regiao) -> bool:
     x, y = ponto
     x1, y1, x2, y2 = regiao
     return x1 <= x <= x2 and y1 <= y <= y2
+
+
+def _regioes_da_pessoa(caixa) -> tuple[tuple, tuple]:
+    """Devolve (cabeça, tronco) como caixas x1, y1, x2, y2 em volta da pessoa."""
+    x1, y1, x2, y2 = caixa
+    w, h = x2 - x1, y2 - y1
+    mx = MARGEM_LATERAL * w
+    cabeca = (x1 - mx, y1 + FAIXA_CABECA[0] * h, x2 + mx, y1 + FAIXA_CABECA[1] * h)
+    tronco = (x1 - mx, y1 + FAIXA_TRONCO[0] * h, x2 + mx, y1 + FAIXA_TRONCO[1] * h)
+    return cabeca, tronco
+
+
+def _usa_epi(conf_com: float, conf_sem: float) -> bool:
+    """Se o modelo achou "com" e "sem" para a mesma pessoa, vence o mais confiante."""
+    return conf_com > 0 and conf_com >= conf_sem
 
 
 def avaliar_pessoas(deteccoes: list[Deteccao]) -> tuple[list[StatusPessoa], list[Deteccao]]:
@@ -167,29 +199,21 @@ def avaliar_pessoas(deteccoes: list[Deteccao]) -> tuple[list[StatusPessoa], list
     epis = [d for d in deteccoes if d.categoria != "pessoa"]
 
     status = []
-    usados: set[int] = set()
+    usados: set[int] = set()  # uma detecção pode cair em mais de uma pessoa
     for p in pessoas:
-        x1, y1, x2, y2 = p.caixa
-        w, h = x2 - x1, y2 - y1
-        mx = 0.15 * w
-        cabeca = (x1 - mx, y1 - 0.15 * h, x2 + mx, y1 + 0.40 * h)
-        tronco = (x1 - mx, y1 + 0.10 * h, x2 + mx, y1 + 0.85 * h)
-
-        s = StatusPessoa(caixa=p.caixa)
-        melhor = {"capacete": 0.0, "sem_capacete": 0.0, "colete": 0.0, "sem_colete": 0.0}
+        cabeca, tronco = _regioes_da_pessoa(p.caixa)
+        melhor = dict.fromkeys(("capacete", "sem_capacete", "colete", "sem_colete"), 0.0)
         for i, e in enumerate(epis):
             regiao = cabeca if e.categoria in ("capacete", "sem_capacete") else tronco
             if _dentro(e.centro, regiao):
                 melhor[e.categoria] = max(melhor[e.categoria], e.conf)
-                s.itens.append(e)
                 usados.add(i)
 
-        # Se o modelo achou "com" e "sem" para a mesma pessoa, vence o mais confiante.
-        s.capacete = melhor["capacete"] > 0 and melhor["capacete"] >= melhor["sem_capacete"]
-        s.viu_sem_capacete = melhor["sem_capacete"] > melhor["capacete"]
-        s.colete = melhor["colete"] > 0 and melhor["colete"] >= melhor["sem_colete"]
-        s.viu_sem_colete = melhor["sem_colete"] > melhor["colete"]
-        status.append(s)
+        status.append(StatusPessoa(
+            caixa=p.caixa,
+            capacete=_usa_epi(melhor["capacete"], melhor["sem_capacete"]),
+            colete=_usa_epi(melhor["colete"], melhor["sem_colete"]),
+        ))
 
     orfas = [
         e for i, e in enumerate(epis)
