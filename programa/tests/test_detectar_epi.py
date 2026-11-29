@@ -211,3 +211,22 @@ def test_medidor_fps():
     ("http://cam", True), ("https://cam", True), ("video.mp4", False), ("C:/v/a.avi", False)])
 def test_eh_ao_vivo(fonte, ao_vivo):
     assert de._eh_ao_vivo(fonte) is ao_vivo
+
+
+def test_cpu_quando_gpu_nao_pedida():
+    perfil = de.escolher_dispositivo(False, "x")
+    assert perfil["dispositivo"] == "cpu" and perfil["imgsz"] == 480 and perfil["pessoa_a_cada"] == 3
+
+
+def test_gpu_pedida_sem_cuda_cai_na_cpu(capsys):
+    torch = pytest.importorskip("torch")
+    if torch.cuda.is_available():
+        pytest.skip("máquina com CUDA")
+    perfil = de.escolher_dispositivo(True, "AVISO: ", cor=str.upper)
+    assert perfil["dispositivo"] == "cpu"
+    assert "AVISO: PIP INSTALL -R REQUIREMENTS-GPU.TXT" in capsys.readouterr().out
+
+
+def test_argumentos_padrao():
+    a = de._ler_argumentos([])
+    assert (a.fonte, a.gpu, a.exigir, a.salvar, a.sem_som) == ("0", False, ["capacete", "colete"], None, False)

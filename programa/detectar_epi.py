@@ -663,20 +663,22 @@ def _rel(caminho) -> str:
     return p.relative_to(PROGRAMA).as_posix() if p.is_relative_to(PROGRAMA) else str(p)
 
 
-def escolher_dispositivo(gpu: bool, aviso_sem_gpu: str, cor=str) -> dict:
-    """Perfil "gpu" se pedido e houver NVIDIA (CUDA; feito para RTX série 40 ou 50), senão "cpu".
-    Sem GPU, imprime aviso_sem_gpu (pintado por cor) seguido do comando que instala a versão GPU.
-    O perfil traz "dispositivo", "nome" (para exibir), "imgsz", "modelo_pessoa" e "pessoa_a_cada"."""
-    perfil = dict(PERFIS["cpu"])
-    if gpu:
-        import torch
-        if torch.cuda.is_available():
-            nome = torch.cuda.get_device_name(0)
-            if torch.cuda.get_device_capability(0) < (8, 9):  # 8.9 = RTX série 40 (Ada)
-                print(f"[AVISO] {nome} é anterior à RTX série 40, que é o mínimo testado.")
-            perfil = dict(PERFIS["gpu"], nome=f"{nome} (NVIDIA/CUDA)")
-        else:
-            print(cor(aviso_sem_gpu + "pip install -r requirements-gpu.txt"))
+CAPACIDADE_MINIMA_TESTADA = (8, 9)  # RTX série 40 (Ada)
+
+
+def _perfil_gpu_ou_none() -> dict | None:
+    """Perfil "gpu" da placa NVIDIA encontrada, ou None se o CUDA não estiver disponível."""
+    import torch  # só aqui: quem roda na CPU não paga o custo do import
+    if not torch.cuda.is_available():
+        return None
+    nome = torch.cuda.get_device_name(0)
+    if torch.cuda.get_device_capability(0) < CAPACIDADE_MINIMA_TESTADA:
+        print(f"[AVISO] {nome} é anterior à RTX série 40, que é o mínimo testado.")
+    return dict(PERFIS["gpu"], nome=f"{nome} (NVIDIA/CUDA)")
+
+
+def _com_modelo_pessoa_disponivel(perfil: dict) -> dict:
+    """Troca o modelo de pessoas do perfil pelo da GPU quando o dele não existe."""
     reserva = PERFIS["gpu"]["modelo_pessoa"]
     if not Path(perfil["modelo_pessoa"]).exists() and reserva.exists():
         print(f"[AVISO] '{_rel(perfil['modelo_pessoa'])}' não encontrado, usando '{_rel(reserva)}' "
@@ -685,7 +687,17 @@ def escolher_dispositivo(gpu: bool, aviso_sem_gpu: str, cor=str) -> dict:
     return perfil
 
 
-def main():
+def escolher_dispositivo(gpu: bool, aviso_sem_gpu: str, cor=str) -> dict:
+    """Perfil "gpu" se pedido e houver NVIDIA (CUDA; feito para RTX série 40 ou 50), senão "cpu".
+    Sem GPU, imprime aviso_sem_gpu (pintado por cor) seguido do comando que instala a versão GPU.
+    O perfil traz "dispositivo", "nome" (para exibir), "imgsz", "modelo_pessoa" e "pessoa_a_cada"."""
+    perfil = _perfil_gpu_ou_none() if gpu else None
+    if gpu and perfil is None:
+        print(cor(aviso_sem_gpu + "pip install -r requirements-gpu.txt"))
+    return _com_modelo_pessoa_disponivel(perfil or dict(PERFIS["cpu"]))
+
+
+def _ler_argumentos(argv=None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Detecção de EPI (capacete e colete) com YOLO")
     ap.add_argument("--fonte", default="0",
                     help="0/1/2 = webcam, caminho de vídeo ou foto, ou URL da câmera IP (rtsp://...)")
@@ -694,7 +706,11 @@ def main():
                     choices=["capacete", "colete"], help="quais EPIs são obrigatórios")
     ap.add_argument("--salvar", default=None, help="salva o vídeo/foto com as marcações neste caminho")
     ap.add_argument("--sem-som", action="store_true", help="desliga o bipe dos alertas")
-    args = ap.parse_args()
+    return ap.parse_args(argv)
+
+
+def main():
+    args = _ler_argumentos()
 
     if not MODELO_EPI.exists():
         sys.exit(f"Modelo '{_rel(MODELO_EPI)}' não encontrado. Treine primeiro com:  python treinar.py")
@@ -703,10 +719,9 @@ def main():
                                             "Rodando na CPU.\n        Confira se instalou com:  ")
     print(f"Rodando na {'GPU' if perfil['dispositivo'] != 'cpu' else 'CPU'} · imagem {perfil['imgsz']} · "
           f"pessoas: {_rel(perfil['modelo_pessoa'])} a cada {perfil['pessoa_a_cada']} frame(s)")
-
     detector = DetectorEPI(MODELO_EPI, perfil, {"capacete": CONF_CAPACETE, "colete": CONF_COLETE})
-    exigir = set(args.exigir)
 
+    exigir = set(args.exigir)
     if Path(args.fonte).suffix.lower() in EXT_IMAGEM:
         rodar_imagem(detector, args.fonte, args, exigir)
     else:
