@@ -1,5 +1,5 @@
 """
-Treina o modelo YOLO de detecção de EPI, com painel de progresso e métricas.
+Treina o modelo YOLO de detecção de EPI, com painel de progresso e métricas (Windows).
 
 Por padrão re-treina o modelo atual (modelos/yolo26s_epi.pt) com o dataset
 dados/datasets/dados_treino.yaml (original + fotos de boné, colete e capacete do coleta.py).
@@ -7,18 +7,13 @@ dados/datasets/dados_treino.yaml (original + fotos de boné, colete e capacete d
 Exemplos:
     python treinar.py --epocas 50                      # re-treino padrão
     python treinar.py --modelo-base yolo26s.pt         # do zero, a partir do yolo26s (modelos/)
-    python treinar.py --epocas 30                      # treino rápido para testar
     python treinar.py --dados meu_dataset/data.yaml    # seu próprio dataset (ex.: exportado do Roboflow)
     python treinar.py --retomar                        # continua um treino interrompido
     python treinar.py --log-completo                   # mostra também o log original do YOLO
 
-No fim:
-  - o melhor modelo é copiado para  modelos/yolo26s_epi.pt  (usado pelo detectar_epi.py)
-    e o modelo que estava lá vira  modelos/yolo26s_epi_backup.pt  (só um backup, sempre o anterior);
-  - aparecem as métricas por classe, comparadas com o modelo base;
-  - para cada coleta, mostra em quantas fotos o modelo ainda erra (EPI falso aceito
-    ou EPI de verdade não encontrado);
-  - um relatório é salvo em  dados/treinos/<nome>/relatorio.md
+No fim o melhor modelo vai para modelos/yolo26s_epi.pt (o que estava lá vira
+modelos/yolo26s_epi_backup.pt), aparecem as métricas comparadas com o modelo base e
+os erros nas fotos de cada coleta, e um relatório é salvo em dados/treinos/<nome>/relatorio.md.
 """
 
 import argparse
@@ -36,27 +31,31 @@ if "--log-completo" not in sys.argv:
 from detectar_epi import (EXT_IMAGEM, DATASETS, MODELO_EPI, MODELO_EPI_BACKUP, PROGRAMA, TREINOS,  # noqa: E402
                           YAML_TREINO, categoria_da_classe, escolher_dispositivo, ids_da_categoria)
 
-# --------------------------------------------------------------------------- #
-# Visual do terminal
-# --------------------------------------------------------------------------- #
-if os.name == "nt":
-    os.system("")  # liga as cores ANSI no console do Windows
+# ---- Visual do terminal ---------------------------------------------------------- #
+os.system("")  # liga as cores ANSI no console do Windows
 for _s in (sys.stdout, sys.stderr):
     try:
-        _s.reconfigure(errors="replace")
+        _s.reconfigure(errors="replace")  # caractere que o console não mostra vira "?" em vez de erro
     except Exception:
         pass
 
+# Sem cor quando a saída vai para arquivo/pipe ou quando o usuário define NO_COLOR.
 _COR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
 
 
 def _c(codigo):
+    """Função que pinta um texto com o código ANSI dado (ou só converte para str, sem cor)."""
     return (lambda t: f"\033[{codigo}m{t}\033[0m") if _COR else (lambda t: str(t))
 
 
 negrito, fraco = _c("1"), _c("2")
 verde, amarelo, vermelho, ciano, magenta = _c("32"), _c("33"), _c("31"), _c("36"), _c("35")
-LARG = 76
+LARG = 76  # largura das caixas e linhas do painel
+
+
+def _cor_da_nota(v):
+    """Verde a partir de 0.85, amarelo a partir de 0.6, vermelho abaixo."""
+    return verde if v >= 0.85 else amarelo if v >= 0.6 else vermelho
 
 
 def titulo(texto):
@@ -71,18 +70,18 @@ def linha_info(rotulo, valor):
 
 
 def barra(valor, largura=20):
+    """Barra de 0 a 1 colorida pela nota (ex.: ████████░░)."""
     valor = max(0.0, min(1.0, float(valor)))
     cheio = int(round(valor * largura))
-    cor = verde if valor >= 0.85 else amarelo if valor >= 0.6 else vermelho
-    return cor("█" * cheio) + fraco("░" * (largura - cheio))
+    return _cor_da_nota(valor)("█" * cheio) + fraco("░" * (largura - cheio))
 
 
 def cor_valor(v):
-    t = f"{v:.3f}"
-    return verde(t) if v >= 0.85 else amarelo(t) if v >= 0.6 else vermelho(t)
+    return _cor_da_nota(v)(f"{v:.3f}")
 
 
 def delta(novo, antigo):
+    """Diferença novo - antigo: verde se melhorou, vermelho se piorou, apagada se ~igual."""
     if antigo is None:
         return fraco("   -  ")
     d = novo - antigo
@@ -93,24 +92,27 @@ def delta(novo, antigo):
 
 
 def duracao(seg):
-    seg = int(seg)
-    h, r = divmod(seg, 3600)
+    h, r = divmod(int(seg), 3600)
     m, s = divmod(r, 60)
     return f"{h}h{m:02d}m" if h else f"{m:02d}:{s:02d}"
 
 
-# --------------------------------------------------------------------------- #
-# Progresso do treino (callbacks do YOLO)
-# --------------------------------------------------------------------------- #
+def _sem_cor(texto):
+    return re.sub(r"\033\[[0-9;]*m", "", texto)
+
+
+# ---- Progresso do treino (callbacks do YOLO) ------------------------------------- #
 class Painel:
-    """Barra de progresso por época e uma linha de resumo ao fim de cada uma."""
+    """Barra de progresso por época e uma linha de resumo ao fim de cada uma.
+
+    O YOLO chama estes métodos nos eventos do treino (ver registrar)."""
 
     def __init__(self, silencioso):
         self.silencioso = silencioso  # se False, o log original do YOLO também aparece
         self.t0 = self.t_epoca = time.time()
         self.lote = 0
-        self.melhor = None
-        self.sem_melhorar = 0
+        self.melhor = None         # melhor fitness até agora
+        self.sem_melhorar = 0      # épocas seguidas sem superar o melhor
         self.mediu_epoca = False
 
     def registrar(self, modelo):
@@ -145,6 +147,7 @@ class Painel:
         self.lote = 0
 
     def _loss(self, tr):
+        """Soma das perdas da época (caixa + classe + ...)."""
         tl = getattr(tr, "tloss", None)
         if tl is None:
             return float("nan")
@@ -155,9 +158,9 @@ class Painel:
         self.lote += 1
         if not self.silencioso:
             return
-        total = len(tr.train_loader)
-        frac = self.lote / max(total, 1)
+        frac = self.lote / max(len(tr.train_loader), 1)
         n = int(frac * 24)
+        # "\r" reescreve a mesma linha: a barra anda sem encher o terminal
         print(f"\r  {tr.epoch + 1:>3}/{tr.epochs:<4} {ciano('━' * n)}{fraco('─' * (24 - n))} "
               f"{frac:4.0%}  loss {self._loss(tr):.3f}  {duracao(time.time() - self.t_epoca)}   ",
               end="", flush=True)
@@ -171,11 +174,9 @@ class Painel:
             return  # validação final do best.pt dispara o evento de novo, sem treinar: ignora
         feitas = tr.epoch + 1
         m = tr.metrics or {}
-        p = m.get("metrics/precision(B)", 0.0)
-        r = m.get("metrics/recall(B)", 0.0)
-        m50 = m.get("metrics/mAP50(B)", 0.0)
-        m5095 = m.get("metrics/mAP50-95(B)", 0.0)
-        fit = tr.fitness if tr.fitness is not None else m5095
+        p, r = m.get("metrics/precision(B)", 0.0), m.get("metrics/recall(B)", 0.0)
+        m50, m5095 = m.get("metrics/mAP50(B)", 0.0), m.get("metrics/mAP50-95(B)", 0.0)
+        fit = tr.fitness if tr.fitness is not None else m5095  # o YOLO escolhe o best.pt por isto
 
         novo_melhor = self.melhor is None or fit > self.melhor
         if novo_melhor:
@@ -185,28 +186,23 @@ class Painel:
 
         agora = time.time()
         t_ep = agora - self.t_epoca
-        media = (agora - self.t0) / feitas
-        faltam = media * (tr.epochs - feitas)
+        faltam = (agora - self.t0) / feitas * (tr.epochs - feitas)  # média por época x épocas restantes
         self.mediu_epoca = True
-
         self.lote = 0
         marca = verde(" ★ melhor") if novo_melhor else fraco(f"  ({self.sem_melhorar} sem melhorar)")
         print(f"\r  {feitas:>3}/{tr.epochs:<4} {self._loss(tr):7.3f}   {cor_valor(p)}   {cor_valor(r)}   "
               f"{cor_valor(m50)}   {cor_valor(m5095)}   {duracao(t_ep):>6}  {duracao(faltam):>6}{marca}")
 
 
-# --------------------------------------------------------------------------- #
-# Métricas finais
-# --------------------------------------------------------------------------- #
+# ---- Métricas finais ------------------------------------------------------------- #
 def validar(caminho, dados, imgsz, dispositivo, pasta):
+    """Valida um modelo no dataset. Devolve (nomes das classes, métricas gerais, métricas por classe)."""
     from ultralytics import YOLO
     modelo = YOLO(str(caminho))
     m = modelo.val(data=dados, imgsz=imgsz, device=dispositivo, verbose=False, plots=False,
                    project=str(pasta.resolve()), name="val", exist_ok=True)
     por_classe = {r["Class"]: r for r in m.summary()}
-    geral = {
-        "P": m.box.mp, "R": m.box.mr, "mAP50": m.box.map50, "mAP50-95": m.box.map,
-    }
+    geral = {"P": m.box.mp, "R": m.box.mr, "mAP50": m.box.map50, "mAP50-95": m.box.map}
     return modelo.names, geral, por_classe
 
 
@@ -231,6 +227,7 @@ def contar_erros(caminho, pasta_imgs, item, modo, dispositivo, filtro=None, conf
 
 
 def tabela_classes(nomes, por_classe, antes):
+    """Imprime a tabela por classe e devolve as mesmas linhas em Markdown, para o relatório."""
     print(fraco("  classe          objetos  precisão  recall   mAP50   mAP50-95   vs. antes"))
     print(fraco("  " + "─" * (LARG - 4)))
     linhas_md = []
@@ -238,7 +235,7 @@ def tabela_classes(nomes, por_classe, antes):
         r = por_classe.get(nome)
         if r is None:
             continue
-        usada = categoria_da_classe(nome) is not None
+        usada = categoria_da_classe(nome) is not None  # classe que o detectar_epi.py usa
         ant = antes.get(nome, {}).get("mAP50-95") if antes else None
         rotulo = negrito(f"{nome:<14}") if usada else fraco(f"{nome:<14}")
         valores = (f"{r['Instances']:>7}   {cor_valor(r['Box-P'])}   {cor_valor(r['Box-R'])}   "
@@ -250,8 +247,7 @@ def tabela_classes(nomes, por_classe, antes):
     return linhas_md
 
 
-def _sem_cor(texto):
-    return re.sub(r"\033\[[0-9;]*m", "", texto)
+METRICAS = (("P", "Precisão"), ("R", "Recall"), ("mAP50", "mAP50"), ("mAP50-95", "mAP50-95"))
 
 
 def relatorio_md(caminho, args, disp_nome, duracao_total, geral, geral_antes, linhas_md, confusoes):
@@ -261,28 +257,18 @@ def relatorio_md(caminho, args, disp_nome, duracao_total, geral, geral_antes, li
         return f"| {nome} | {a} | {geral[chave]:.3f} | {d} |"
 
     texto = [
-        "# Relatório de treino",
-        "",
+        "# Relatório de treino", "",
         f"- Data: {time.strftime('%d/%m/%Y %H:%M')}",
         f"- Dataset: `{args.dados}`",
         f"- Modelo base: `{args.modelo_base}`",
         f"- Épocas pedidas: {args.epocas} · imgsz {args.imgsz} · lote {getattr(args, 'lote_real', args.batch)}",
         f"- Dispositivo: {disp_nome}",
-        f"- Duração: {duracao_total}",
-        "",
-        "## Métricas gerais (validação)",
-        "",
-        "| Métrica | Antes | Depois | Diferença |",
-        "|---|---|---|---|",
-        lin("P", "Precisão"),
-        lin("R", "Recall"),
-        lin("mAP50", "mAP50"),
-        lin("mAP50-95", "mAP50-95"),
-        "",
-        "## Por classe",
-        "",
-        "| Classe | Objetos | Precisão | Recall | mAP50 | mAP50-95 | Δ mAP50-95 |",
-        "|---|---|---|---|---|---|---|",
+        f"- Duração: {duracao_total}", "",
+        "## Métricas gerais (validação)", "",
+        "| Métrica | Antes | Depois | Diferença |", "|---|---|---|---|",
+        *(lin(chave, nome) for chave, nome in METRICAS), "",
+        "## Por classe", "",
+        "| Classe | Objetos | Precisão | Recall | mAP50 | mAP50-95 | Δ mAP50-95 |", "|---|---|---|---|---|---|---|",
         *linhas_md,
     ]
     for c in confusoes:
@@ -293,31 +279,22 @@ def relatorio_md(caminho, args, disp_nome, duracao_total, geral, geral_antes, li
         e, n = c["depois"]
         texto.append(f"- Depois: {e} de {n} fotos {c['erro']} ({e / n:.0%})")
     texto += [
-        "",
-        "## Gráficos",
-        "",
-        "Na pasta do treino:",
-        "",
+        "", "## Gráficos", "", "Na pasta do treino:", "",
         "- `results.png`: curvas de loss e métricas por época",
         "- `confusion_matrix.png`: o que o modelo confunde com o quê",
         "- `BoxPR_curve.png`: precisão x recall por classe",
-        "- `val_batch0_pred.jpg`: exemplos de detecção na validação",
-        "",
-        "## O que cada métrica significa",
-        "",
+        "- `val_batch0_pred.jpg`: exemplos de detecção na validação", "",
+        "## O que cada métrica significa", "",
         "- **Precisão**: das caixas que o modelo desenhou, quantas estavam certas (poucos alarmes falsos).",
         "- **Recall**: dos EPIs que existiam nas fotos, quantos o modelo achou (poucos EPIs perdidos).",
         "- **mAP50**: qualidade geral da detecção, aceitando caixas com 50% de sobreposição.",
-        "- **mAP50-95**: igual, mas exige caixas mais justas. É a métrica mais rígida.",
-        "",
+        "- **mAP50-95**: igual, mas exige caixas mais justas. É a métrica mais rígida.", "",
     ]
     caminho.write_text("\n".join(texto), encoding="utf-8")
 
 
-# --------------------------------------------------------------------------- #
-# Principal
-# --------------------------------------------------------------------------- #
-def main():
+# ---- Principal ------------------------------------------------------------------- #
+def _ler_argumentos():
     ap = argparse.ArgumentParser(description="Treino do modelo de EPI com YOLO")
     ap.add_argument("--modelo-base", default=str(MODELO_EPI),
                     help="pesos iniciais (padrão: modelos/yolo26s_epi.pt, o modelo atual). "
@@ -338,13 +315,28 @@ def main():
     ap.add_argument("--nome", default="epi", help="nome da pasta do treino em dados/treinos/")
     ap.add_argument("--retomar", action="store_true", help="retoma o último treino com este --nome")
     ap.add_argument("--log-completo", action="store_true", help="mostra também o log original do YOLO")
-    args = ap.parse_args()
+    return ap.parse_args()
 
+
+# Coletas testadas no fim: (pasta em datasets/, item, modo, título, como o erro é descrito, filtro).
+# "sem_colete__*" são os exemplos negativos (pessoa sem colete) da coleta de colete.
+COLETAS = (
+    ("bone", "capacete", "errado", "Boné confundido com capacete", "marcadas como capacete", None),
+    ("colete", "colete", "certo", "Colete padrão não encontrado", "sem colete detectado",
+     lambda nome: not nome.startswith("sem_colete__")),
+    ("colete", "colete", "errado", "Colete visto em quem está sem", "marcadas com colete",
+     lambda nome: nome.startswith("sem_colete__")),
+)
+
+
+def main():
+    args = _ler_argumentos()
     try:
         from ultralytics import YOLO
     except ImportError:
         sys.exit("Instale as dependências primeiro:  pip install -r requirements.txt")
 
+    # ----- dispositivo e modelo base --------------------------------------- #
     if args.dispositivo:
         dispositivo = disp_nome = args.dispositivo
     else:
@@ -366,10 +358,11 @@ def main():
                                                   else f"lote {int(args.batch)}"))
     linha_info("Saída", f"{pasta_treino}/  →  modelos/{MODELO_EPI.name}")
 
+    # ----- treino ----------------------------------------------------------- #
     painel = Painel(silencioso=not args.log_completo)
     t_inicio = time.time()
     try:
-        if args.retomar:
+        if args.retomar:  # continua do last.pt, com os mesmos argumentos do treino original
             ultimo = pasta_treino / "weights" / "last.pt"
             if not ultimo.exists():
                 sys.exit(f"Não achei {ultimo} para retomar.")
@@ -379,29 +372,20 @@ def main():
         else:
             modelo = YOLO(str(base))
             painel.registrar(modelo)
-            modelo.train(
-                data=args.dados,
-                epochs=args.epocas,
-                imgsz=args.imgsz,
-                batch=args.batch if args.batch < 1 else int(args.batch),
-                patience=args.paciencia,
-                device=dispositivo,
-                workers=args.workers,
-                cache=False,  # não guarda o dataset na RAM
-                project=str(TREINOS),
-                name=args.nome,
-                exist_ok=True,
-                plots=True,
-            )
+            modelo.train(data=args.dados, epochs=args.epocas, imgsz=args.imgsz,
+                         batch=args.batch if args.batch < 1 else int(args.batch),  # fração da VRAM ou lote fixo
+                         patience=args.paciencia, device=dispositivo, workers=args.workers,
+                         cache=False,  # não guarda o dataset na RAM
+                         project=str(TREINOS), name=args.nome, exist_ok=True, plots=True)
     except KeyboardInterrupt:
         print(amarelo("\n\nTreino interrompido. Para continuar de onde parou:"))
         print(f"  python treinar.py --nome {args.nome} --retomar")
         sys.exit(1)
     duracao_total = duracao(time.time() - t_inicio)
-    if getattr(modelo, "trainer", None):  # lote escolhido de fato (no automático, pela fração da VRAM)
-        args.lote_real = modelo.trainer.batch_size
-
-    melhor = Path(modelo.trainer.best) if getattr(modelo, "trainer", None) else pasta_treino / "weights" / "best.pt"
+    trainer = getattr(modelo, "trainer", None)
+    if trainer:  # lote escolhido de fato (no automático, pela fração da VRAM)
+        args.lote_real = trainer.batch_size
+    melhor = Path(trainer.best) if trainer else pasta_treino / "weights" / "best.pt"
     if not melhor.exists():
         sys.exit(f"Treino terminou mas não encontrei o best.pt. Veja a pasta {TREINOS}.")
 
@@ -410,30 +394,20 @@ def main():
     print(fraco("  validando o modelo novo..."))
     nomes, geral, por_classe = validar(melhor, args.dados, args.imgsz, dispositivo, pasta_treino / "_avaliacao")
 
+    # só compara com o base se ele tiver as mesmas classes (senão a comparação não faz sentido)
     geral_antes, antes = None, None
     if base.exists() and not args.retomar:
         try:
-            nomes_base = YOLO(str(base)).names
-            if dict(nomes_base) == dict(nomes):
+            if dict(YOLO(str(base)).names) == dict(nomes):
                 print(fraco(f"  validando o modelo base ({base.name}) para comparar..."))
                 _, geral_antes, antes = validar(base, args.dados, args.imgsz, dispositivo,
                                                 pasta_treino / "_avaliacao_base")
         except Exception as e:
             print(fraco(f"  (não deu para validar o modelo base: {e})"))
 
-    # fotos coletadas: em quantas o modelo ainda erra ("sem_colete__*" = exemplos negativos)
-    def sem_colete(nome):
-        return nome.startswith("sem_colete__")
-
-    def com_colete(nome):
-        return not sem_colete(nome)
-
+    # fotos coletadas: em quantas o modelo ainda erra
     confusoes = []
-    for pasta, item, modo, titulo_c, erro, filtro in (
-            ("bone", "capacete", "errado", "Boné confundido com capacete", "marcadas como capacete", None),
-            ("colete", "colete", "certo", "Colete padrão não encontrado", "sem colete detectado", com_colete),
-            ("colete", "colete", "errado", "Colete visto em quem está sem", "marcadas com colete",
-             sem_colete)):
+    for pasta, item, modo, titulo_c, erro, filtro in COLETAS:
         pasta_val = DATASETS / pasta / "images" / "val"
         if not pasta_val.is_dir():
             continue
@@ -447,33 +421,26 @@ def main():
         confusoes.append(c)
 
     # ----- copia o modelo para modelos/yolo26s_epi.pt ---------------------- #
-    destino = MODELO_EPI
-    destino.parent.mkdir(exist_ok=True)
+    MODELO_EPI.parent.mkdir(exist_ok=True)
     anterior = None
-    if destino.exists():  # guarda o modelo anterior para poder voltar (substitui o backup antigo)
+    if MODELO_EPI.exists():  # guarda o modelo anterior para poder voltar (substitui o backup antigo)
         anterior = MODELO_EPI_BACKUP
-        shutil.copy(destino, anterior)
-    shutil.copy(melhor, destino)
+        shutil.copy(MODELO_EPI, anterior)
+    shutil.copy(melhor, MODELO_EPI)
 
     # ----- resultado -------------------------------------------------------- #
     titulo(f"Resultado · treino concluído em {duracao_total}")
-
-    print(negrito("  Resumo geral") + fraco("  (validação)"))
-    print()
-    for chave, rotulo in (("P", "Precisão"), ("R", "Recall"), ("mAP50", "mAP50"), ("mAP50-95", "mAP50-95")):
+    print(negrito("  Resumo geral") + fraco("  (validação)") + "\n")
+    for chave, rotulo in METRICAS:
         ant = geral_antes[chave] if geral_antes else None
         extra = f"   antes {ant:.3f}  {delta(geral[chave], ant)}" if ant is not None else ""
         print(f"  {rotulo:<10} {barra(geral[chave])}  {cor_valor(geral[chave])}{extra}")
 
-    print()
-    print(negrito("  Por classe") + fraco("  (em negrito: classes usadas pelo detector)"))
-    print()
+    print("\n" + negrito("  Por classe") + fraco("  (em negrito: classes usadas pelo detector)") + "\n")
     linhas_md = tabela_classes(nomes, por_classe, antes)
 
     for c in confusoes:
-        print()
-        print(negrito(f"  {c['titulo']}") + fraco("  (fotos coletadas da validação)"))
-        print()
+        print("\n" + negrito(f"  {c['titulo']}") + fraco("  (fotos coletadas da validação)") + "\n")
         e, n = c["depois"]
         if c.get("antes"):
             ea, na = c["antes"]
@@ -483,19 +450,14 @@ def main():
     rel = pasta_treino / "relatorio.md"
     relatorio_md(rel, args, disp_nome, duracao_total, geral, geral_antes, linhas_md, confusoes)
 
-    print()
-    print(fraco("  " + "─" * (LARG - 4)))
-    linha_info("Modelo novo", verde(str(destino.resolve())))
+    print("\n" + fraco("  " + "─" * (LARG - 4)))
+    linha_info("Modelo novo", verde(str(MODELO_EPI.resolve())))
     if anterior:
         linha_info("Backup", f"{anterior}  (modelo anterior)")
     linha_info("Relatório", str(rel.resolve()))
     linha_info("Gráficos", str(pasta_treino.resolve()))
-    print()
-    print(fraco("  Precisão = poucos alarmes falsos · Recall = poucos EPIs perdidos · "
-                "mAP = qualidade geral"))
-    print()
-    print(f"  Agora rode:  {negrito('python detectar_epi.py')}")
-    print()
+    print("\n" + fraco("  Precisão = poucos alarmes falsos · Recall = poucos EPIs perdidos · mAP = qualidade geral"))
+    print(f"\n  Agora rode:  {negrito('python detectar_epi.py')}\n")
 
 
 if __name__ == "__main__":

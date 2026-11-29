@@ -209,22 +209,6 @@ def test_modelo_real_mesmo_resultado():
     assert md5(frame) == HASH_REAL
 
 
-def test_medidor_fps():
-    m = de.MedidorFPS()
-    assert m.atualizar(10.0) == 0.0
-    assert m.atualizar(10.5) == pytest.approx(2.0)
-    assert m.atualizar(11.0) == pytest.approx(2.0)
-    assert m.atualizar(11.25) == pytest.approx(0.9 * 2.0 + 0.1 * 4.0)
-    m.reiniciar()
-    assert m.atualizar(99.0) == pytest.approx(0.9 * 2.0 + 0.1 * 4.0)   # pausa não entra na conta
-
-
-@pytest.mark.parametrize("fonte,ao_vivo", [("0", True), ("12", True), ("RTSP://x", True),
-    ("http://cam", True), ("https://cam", True), ("video.mp4", False), ("C:/v/a.avi", False)])
-def test_eh_ao_vivo(fonte, ao_vivo):
-    assert de._eh_ao_vivo(fonte) is ao_vivo
-
-
 def test_cpu_quando_gpu_nao_pedida():
     perfil = de.escolher_dispositivo(False, "x")
     assert perfil["dispositivo"] == "cpu" and perfil["imgsz"] == 480 and perfil["pessoa_a_cada"] == 3

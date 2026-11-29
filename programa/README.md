@@ -20,7 +20,7 @@ Use Python 3.10 a 3.12.
 ```bash
 python -m venv venv
 venv\Scripts\activate
-pip install -r programa/requirements.txt        # só CPU (PC da apresentação)
+pip install -r programa/requirements.txt        # só CPU
 pip install -r programa/requirements-gpu.txt    # ou: placa NVIDIA RTX série 40/50
 ```
 

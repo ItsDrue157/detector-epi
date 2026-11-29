@@ -1,35 +1,23 @@
 """
-Detector de EPI (capacete e colete) em tempo real com YOLO.
+Detector de EPI (capacete e colete) em tempo real com YOLO, para Windows.
 
-Exemplos de uso:
-    python detectar_epi.py                          # webcam padrão (0), na CPU
-    python detectar_epi.py --gpu                    # placa NVIDIA RTX série 40 ou 50
-    python detectar_epi.py --fonte 1                # segunda webcam
-    python detectar_epi.py --fonte video.mp4        # arquivo de vídeo
-    python detectar_epi.py --fonte foto.jpg         # imagem
-    python detectar_epi.py --fonte rtsp://usuario:senha@ip:554/stream   # câmera IP
-    python detectar_epi.py --exigir capacete        # cobra só capacete
-    python detectar_epi.py --salvar saida.mp4       # grava o vídeo anotado
-    python detectar_epi.py --sem-som                # sem bipe nos alertas
+Uso:  python detectar_epi.py [--fonte 0|1|video.mp4|foto.jpg|rtsp://...] [--gpu]
+                             [--exigir capacete colete] [--salvar saida.mp4] [--sem-som]
+Mais exemplos no README.md desta pasta. Ajustes finos (confiança, intervalo de
+alertas, resolução da câmera...) ficam na seção "Configuração", logo abaixo.
 
-Ajustes finos (confiança, intervalo de alertas, resolução da câmera...) ficam
-nas constantes da seção "Configuração", logo abaixo dos imports.
-
-Teclas na janela:
-    q ou ESC  -> sair
-    p         -> pausar / continuar
-    s         -> salvar um print da tela em programa/ocorrencias/
+Teclas na janela:  q ou ESC sai  ·  p pausa/continua  ·  s salva um print em programa/ocorrencias/
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
-import os
 import re
 import sys
 import threading
 import time
+import winsound
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -38,9 +26,7 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
-# --------------------------------------------------------------------------- #
-# Caminhos (absolutos: os scripts funcionam de qualquer pasta)
-# --------------------------------------------------------------------------- #
+# ---- Caminhos (absolutos: os scripts funcionam de qualquer pasta) -------------- #
 PROGRAMA = Path(__file__).resolve().parent
 DADOS = PROGRAMA.parent / "dados"
 MODELO_EPI = PROGRAMA / "modelos" / "yolo26s_epi.pt"
@@ -53,9 +39,7 @@ TREINOS = DADOS / "treinos"
 COLETA = DADOS / "coleta"
 YAML_TREINO = DATASETS / "dados_treino.yaml"
 
-# --------------------------------------------------------------------------- #
-# Configuração
-# --------------------------------------------------------------------------- #
+# ---- Configuração ---------------------------------------------------------------- #
 CONF = 0.40                 # confiança mínima geral (0-1)
 CONF_CAPACETE = None        # confiança mínima só do capacete (ex.: 0.7 se boné virar capacete)
 CONF_COLETE = None          # confiança mínima só do colete (ex.: 0.6 se camisa colorida virar colete)
@@ -71,9 +55,7 @@ PERFIS = {
     "gpu": {"dispositivo": "0", "imgsz": 640, "modelo_pessoa": YOLO26S, "pessoa_a_cada": 1},
 }
 
-# --------------------------------------------------------------------------- #
-# Cores (BGR)
-# --------------------------------------------------------------------------- #
+# Cores (BGR, a ordem do OpenCV)
 VERDE = (60, 200, 60)
 VERMELHO = (40, 40, 230)
 AMARELO = (0, 200, 255)
@@ -84,44 +66,26 @@ PRETO = (0, 0, 0)
 
 EXT_IMAGEM = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 
-
-# --------------------------------------------------------------------------- #
-# Mapeamento das classes do modelo para categorias
-# --------------------------------------------------------------------------- #
+# ---- Mapeamento das classes do modelo para categorias ---------------------------- #
 # As classes são reconhecidas pelo nome ("helmet", "NO-Hardhat", "Safety Vest"...),
 # não pelo ID, então o script funciona com outros modelos de EPI.
 PALAVRAS_CAPACETE = ("helmet", "hardhat", "hard_hat", "capacete")
 PALAVRAS_COLETE = ("vest", "jacket", "colete")
 PALAVRAS_PESSOA = ("person", "worker", "pessoa", "trabalhador")
-
-# Prefixos de "sem EPI" (NO-Hardhat, sem_capacete...) e nomes em que o prefixo vem
-# colado, sem separador, que o regex não pegaria.
-PREFIXOS_NEGATIVOS = ("no", "sem", "without", "not", "missing")
-NOMES_NEGATIVOS_COLADOS = ("nohelmet", "nohardhat", "novest")
-_REGEX_NEGATIVO = re.compile("^(" + "|".join(PREFIXOS_NEGATIVOS) + ")_")
-
-
-def _eh_negativo(nome_normalizado: str) -> bool:
-    """True se o nome (já em minúsculas, separado por "_") indica ausência do EPI."""
-    return (
-        bool(_REGEX_NEGATIVO.match(nome_normalizado))
-        or nome_normalizado.endswith("_off")
-        or nome_normalizado in NOMES_NEGATIVOS_COLADOS
-    )
+# "Sem EPI": prefixo (no_, sem_, without_...), sufixo _off ou prefixo colado (nohelmet).
+_NEGATIVO = re.compile(r"^(no|sem|without|not|missing)_|_off$|^(nohelmet|nohardhat|novest)$")
 
 
 def categoria_da_classe(nome: str) -> str | None:
     """Converte o nome de uma classe em: capacete, sem_capacete, colete,
     sem_colete, pessoa ou None (classe ignorada)."""
     n = re.sub(r"[^a-z]+", "_", nome.lower()).strip("_")
-
     # "person" primeiro: tem de vencer qualquer palavra de EPI no mesmo nome.
     if any(p in n for p in PALAVRAS_PESSOA):
         return "pessoa"
-    if any(p in n for p in PALAVRAS_CAPACETE):
-        return "sem_capacete" if _eh_negativo(n) else "capacete"
-    if any(p in n for p in PALAVRAS_COLETE):
-        return "sem_colete" if _eh_negativo(n) else "colete"
+    for epi, palavras in (("capacete", PALAVRAS_CAPACETE), ("colete", PALAVRAS_COLETE)):
+        if any(p in n for p in palavras):
+            return f"sem_{epi}" if _NEGATIVO.search(n) else epi
     return None
 
 
@@ -130,9 +94,7 @@ def ids_da_categoria(names: dict, cat: str) -> list[int]:
     return [i for i, n in names.items() if categoria_da_classe(n) == cat]
 
 
-# --------------------------------------------------------------------------- #
-# Estruturas
-# --------------------------------------------------------------------------- #
+# ---- Estruturas ------------------------------------------------------------------ #
 @dataclass
 class Deteccao:
     caixa: np.ndarray  # x1, y1, x2, y2
@@ -153,17 +115,11 @@ class StatusPessoa:
     colete: bool = False
 
     def faltando(self, exigir: set[str]) -> list[str]:
-        falta = []
-        if "capacete" in exigir and not self.capacete:
-            falta.append("capacete")
-        if "colete" in exigir and not self.colete:
-            falta.append("colete")
-        return falta
+        """EPIs exigidos que esta pessoa não está usando, na ordem capacete, colete."""
+        return [epi for epi in ("capacete", "colete") if epi in exigir and not getattr(self, epi)]
 
 
-# --------------------------------------------------------------------------- #
-# Lógica de associação EPI -> pessoa
-# --------------------------------------------------------------------------- #
+# ---- Associação EPI -> pessoa ---------------------------------------------------- #
 # Regiões em frações da altura da pessoa, a partir do topo da caixa. A cabeça passa
 # um pouco do topo porque o capacete costuma sobressair da caixa da pessoa.
 MARGEM_LATERAL = 0.15            # fração da largura, para os dois lados
@@ -177,21 +133,6 @@ def _dentro(ponto, regiao) -> bool:
     return x1 <= x <= x2 and y1 <= y <= y2
 
 
-def _regioes_da_pessoa(caixa) -> tuple[tuple, tuple]:
-    """Devolve (cabeça, tronco) como caixas x1, y1, x2, y2 em volta da pessoa."""
-    x1, y1, x2, y2 = caixa
-    w, h = x2 - x1, y2 - y1
-    mx = MARGEM_LATERAL * w
-    cabeca = (x1 - mx, y1 + FAIXA_CABECA[0] * h, x2 + mx, y1 + FAIXA_CABECA[1] * h)
-    tronco = (x1 - mx, y1 + FAIXA_TRONCO[0] * h, x2 + mx, y1 + FAIXA_TRONCO[1] * h)
-    return cabeca, tronco
-
-
-def _usa_epi(conf_com: float, conf_sem: float) -> bool:
-    """Se o modelo achou "com" e "sem" para a mesma pessoa, vence o mais confiante."""
-    return conf_com > 0 and conf_com >= conf_sem
-
-
 def avaliar_pessoas(deteccoes: list[Deteccao]) -> tuple[list[StatusPessoa], list[Deteccao]]:
     """Para cada pessoa detectada, verifica se há capacete na região da cabeça
     e colete na região do tronco. Retorna os status e as detecções de
@@ -202,30 +143,26 @@ def avaliar_pessoas(deteccoes: list[Deteccao]) -> tuple[list[StatusPessoa], list
     status = []
     usados: set[int] = set()  # uma detecção pode cair em mais de uma pessoa
     for p in pessoas:
-        cabeca, tronco = _regioes_da_pessoa(p.caixa)
+        x1, y1, x2, y2 = p.caixa
+        w, h = x2 - x1, y2 - y1
+        mx = MARGEM_LATERAL * w
+        regiao = {"capacete": (x1 - mx, y1 + FAIXA_CABECA[0] * h, x2 + mx, y1 + FAIXA_CABECA[1] * h),
+                  "colete": (x1 - mx, y1 + FAIXA_TRONCO[0] * h, x2 + mx, y1 + FAIXA_TRONCO[1] * h)}
+        # maior confiança de cada categoria dentro da região certa (cabeça ou tronco)
         melhor = dict.fromkeys(("capacete", "sem_capacete", "colete", "sem_colete"), 0.0)
         for i, e in enumerate(epis):
-            regiao = cabeca if e.categoria in ("capacete", "sem_capacete") else tronco
-            if _dentro(e.centro, regiao):
+            if _dentro(e.centro, regiao[e.categoria.removeprefix("sem_")]):
                 melhor[e.categoria] = max(melhor[e.categoria], e.conf)
                 usados.add(i)
+        # Se o modelo achou "com" e "sem" para o mesmo EPI, vence o mais confiante (empate: "com").
+        usa = {epi: melhor[epi] > 0 and melhor[epi] >= melhor["sem_" + epi] for epi in ("capacete", "colete")}
+        status.append(StatusPessoa(caixa=p.caixa, **usa))
 
-        status.append(StatusPessoa(
-            caixa=p.caixa,
-            capacete=_usa_epi(melhor["capacete"], melhor["sem_capacete"]),
-            colete=_usa_epi(melhor["colete"], melhor["sem_colete"]),
-        ))
-
-    orfas = [
-        e for i, e in enumerate(epis)
-        if i not in usados and e.categoria in ("sem_capacete", "sem_colete")
-    ]
+    orfas = [e for i, e in enumerate(epis) if i not in usados and e.categoria.startswith("sem_")]
     return status, orfas
 
 
-# --------------------------------------------------------------------------- #
-# Desenho
-# --------------------------------------------------------------------------- #
+# ---- Desenho --------------------------------------------------------------------- #
 def texto_com_fundo(img, texto, org, cor_fundo, escala=0.55, cor_texto=BRANCO, esp=1):
     fonte = cv2.FONT_HERSHEY_SIMPLEX
     (tw, th), base = cv2.getTextSize(texto, fonte, escala, esp)
@@ -236,70 +173,40 @@ def texto_com_fundo(img, texto, org, cor_fundo, escala=0.55, cor_texto=BRANCO, e
     return th + base + 6
 
 
-COR_DO_ITEM = {"capacete": AZUL, "colete": AMARELO}  # o resto usa CINZA
-ROTULO_FALTA = {"sem_capacete": "SEM CAPACETE", "sem_colete": "SEM COLETE"}
-
-# Medidas dos rótulos da pessoa, em pixels (mexer aqui muda os pixels desenhados)
-ALTURA_ROTULO = 22         # espaço reservado por linha de rótulo
-TOPO_MINIMO_ROTULO = 36    # abaixo disso os rótulos não cabem acima da caixa
-FOLGA_ROTULO = 2           # distância entre os rótulos e a caixa
-DESLOCAMENTO_TEXTO = 18    # baseline do texto dentro de cada linha
-
-ALTURA_FAIXA_PAINEL = 34   # faixa escurecida no topo, onde fica o texto do painel
-
-
-def _rotulos_da_pessoa(falta: list[str], exigir: set[str]) -> list[tuple[str, tuple]]:
-    """Texto e cor de cada linha de rótulo, na ordem capacete, colete."""
-    linhas = []
-    for epi in ("capacete", "colete"):
-        if epi not in exigir:
-            continue
-        if epi in falta:
-            linhas.append((f"SEM {epi.upper()}", VERMELHO))
-        else:
-            linhas.append((f"{epi.upper()} OK", VERDE))
-    return linhas
-
-
-def _desenhar_item(frame, d: Deteccao):
-    cor = COR_DO_ITEM.get(d.categoria, CINZA)
-    x1, y1, x2, y2 = d.caixa.astype(int)
-    cv2.rectangle(frame, (x1, y1), (x2, y2), cor, 1)
-    texto_com_fundo(frame, f"{d.nome} {d.conf:.2f}", (x1, y1), cor, escala=0.4)
-
-
-def _desenhar_pessoa(frame, s: StatusPessoa, exigir):
-    falta = s.faltando(exigir)
-    x1, y1, x2, y2 = s.caixa.astype(int)
-    cv2.rectangle(frame, (x1, y1), (x2, y2), VERMELHO if falta else VERDE, 2)
-    linhas = _rotulos_da_pessoa(falta, exigir)
-    # rótulos acima da caixa (para não cobrir o rosto/capacete); dentro se não couber
-    topo = y1 - ALTURA_ROTULO * len(linhas) - FOLGA_ROTULO
-    y = topo if topo > TOPO_MINIMO_ROTULO else y1
-    for texto, cor in linhas:
-        y += texto_com_fundo(frame, texto, (x1, y + DESLOCAMENTO_TEXTO), cor, escala=0.5)
-
-
-def _desenhar_orfa(frame, d: Deteccao):
-    x1, y1, x2, y2 = d.caixa.astype(int)
-    cv2.rectangle(frame, (x1, y1), (x2, y2), VERMELHO, 2)
-    rotulo = ROTULO_FALTA[d.categoria]
-    texto_com_fundo(frame, f"{rotulo} {d.conf:.2f}", (x1, y1), VERMELHO, escala=0.5)
+COR_DO_ITEM = {"capacete": AZUL, "colete": AMARELO}  # as demais classes ficam em CINZA
 
 
 def desenhar(frame, status, orfas, outras, exigir):
-    # ordem importa: o que vem depois cobre o que veio antes
-    for d in outras:
-        _desenhar_item(frame, d)
-    for s in status:
-        _desenhar_pessoa(frame, s, exigir)
-    for d in orfas:
-        _desenhar_orfa(frame, d)
+    # A ordem importa: o que vem depois cobre o que veio antes.
+    for d in outras:  # itens soltos (capacete, colete e classes não mapeadas)
+        cor = COR_DO_ITEM.get(d.categoria, CINZA)
+        x1, y1, x2, y2 = d.caixa.astype(int)
+        cv2.rectangle(frame, (x1, y1), (x2, y2), cor, 1)
+        texto_com_fundo(frame, f"{d.nome} {d.conf:.2f}", (x1, y1), cor, escala=0.4)
+
+    for s in status:  # pessoas: verde se está com tudo que é exigido, vermelho se falta algo
+        falta = s.faltando(exigir)
+        x1, y1, x2, y2 = s.caixa.astype(int)
+        cv2.rectangle(frame, (x1, y1), (x2, y2), VERMELHO if falta else VERDE, 2)
+        linhas = [(f"SEM {epi.upper()}", VERMELHO) if epi in falta else (f"{epi.upper()} OK", VERDE)
+                  for epi in ("capacete", "colete") if epi in exigir]
+        # Rótulos acima da caixa (para não cobrir o rosto/capacete), 22 px por linha;
+        # se não sobrarem 36 px acima, vão para dentro da caixa.
+        topo = y1 - 22 * len(linhas) - 2
+        y = topo if topo > 36 else y1
+        for texto, cor in linhas:
+            y += texto_com_fundo(frame, texto, (x1, y + 18), cor, escala=0.5)
+
+    for d in orfas:  # "sem EPI" que não caiu em nenhuma pessoa
+        x1, y1, x2, y2 = d.caixa.astype(int)
+        cv2.rectangle(frame, (x1, y1), (x2, y2), VERMELHO, 2)
+        rotulo = f"SEM {d.categoria.removeprefix('sem_').upper()}"
+        texto_com_fundo(frame, f"{rotulo} {d.conf:.2f}", (x1, y1), VERMELHO, escala=0.5)
 
 
 def desenhar_painel(frame, fps, n_pessoas, n_infratores, exigir, alerta_ativo, pausado):
     h, w = frame.shape[:2]
-    faixa = frame[:ALTURA_FAIXA_PAINEL]  # escurece só a faixa do topo, sem copiar o frame inteiro
+    faixa = frame[:34]  # escurece só a faixa do topo, sem copiar o frame inteiro
     cv2.addWeighted(faixa, 0.45, np.zeros_like(faixa), 0.55, 0, faixa)
     info = (f"FPS: {fps:4.1f}   Pessoas: {n_pessoas}   Sem EPI: {n_infratores}   "
             f"Exigindo: {' + '.join(sorted(exigir))}")
@@ -311,43 +218,30 @@ def desenhar_painel(frame, fps, n_pessoas, n_infratores, exigir, alerta_ativo, p
         texto_com_fundo(frame, "ALERTA: EPI AUSENTE", (10, h - 15), VERMELHO, escala=0.8, esp=2)
 
 
-# --------------------------------------------------------------------------- #
-# Alertas e registro
-# --------------------------------------------------------------------------- #
+# ---- Alertas e registro ---------------------------------------------------------- #
 def bipe():
+    """Toca o bipe numa thread, para o vídeo não travar enquanto ele soa."""
     def _tocar():
         try:
-            if os.name == "nt":
-                import winsound
-                winsound.Beep(1200, 350)
-            else:
-                sys.stdout.write("\a")
-                sys.stdout.flush()
-        except Exception:
+            winsound.Beep(1200, 350)
+        except RuntimeError:  # PC sem dispositivo de som: segue sem bipe
             pass
     threading.Thread(target=_tocar, daemon=True).start()
 
 
-CABECALHO_CSV = ["data_hora", "pessoas", "sem_capacete", "sem_colete", "imagem"]
-
-
 class RegistroOcorrencias:
     """Salva o print de cada ocorrência e anota uma linha em registro.csv.
-
-    Alertas automáticos respeitam o intervalo mínimo; o print manual (forcar) não.
-    """
+    Alertas automáticos respeitam o intervalo mínimo; o print manual (forcar) não."""
 
     def __init__(self, pasta: Path, intervalo_s: float, som: bool):
-        self.pasta = pasta
-        self.intervalo = intervalo_s
-        self.som = som
+        self.pasta, self.intervalo, self.som = pasta, intervalo_s, som
         self.ultimo = 0.0
         self.pasta.mkdir(parents=True, exist_ok=True)
         self.csv = self.pasta / "registro.csv"
         if not self.csv.exists():
-            self._anotar_csv(CABECALHO_CSV, modo="w")
+            self._anotar(["data_hora", "pessoas", "sem_capacete", "sem_colete", "imagem"], modo="w")
 
-    def _anotar_csv(self, linha: list, modo: str = "a"):
+    def _anotar(self, linha: list, modo: str = "a"):
         with open(self.csv, modo, newline="", encoding="utf-8") as f:
             csv.writer(f, delimiter=";").writerow(linha)
 
@@ -359,35 +253,19 @@ class RegistroOcorrencias:
         carimbo = datetime.now().strftime("%Y-%m-%d_%H-%M-%S-%f")[:-3]
         arq = self.pasta / f"ocorrencia_{carimbo}.jpg"
         cv2.imwrite(str(arq), frame)
-        self._anotar_csv([datetime.now().isoformat(timespec="seconds"), n_pessoas, sem_cap, sem_col, arq.name])
+        self._anotar([datetime.now().isoformat(timespec="seconds"), n_pessoas, sem_cap, sem_col, arq.name])
         if self.som and not forcar:
             bipe()
         print(f"[ALERTA] {carimbo}  sem capacete: {sem_cap}  sem colete: {sem_col}  -> {arq}")
         return True
 
 
-# --------------------------------------------------------------------------- #
-# Detector
-# --------------------------------------------------------------------------- #
-def _caixas(resultado) -> list[tuple[np.ndarray, np.float32, int]]:
-    """(caixa, confiança, classe) de cada detecção do resultado do YOLO.
-
-    A confiança fica como np.float32 cru: o limiar por categoria é comparado nesse tipo."""
-    if resultado.boxes is None:
-        return []
-    caixas = resultado.boxes.xyxy.cpu().numpy()
-    confs = resultado.boxes.conf.cpu().numpy()
-    classes = resultado.boxes.cls.cpu().numpy().astype(int)
-    return [(c, cf, int(cl)) for c, cf, cl in zip(caixas, confs, classes)]
-
-
+# ---- Detector -------------------------------------------------------------------- #
 class DetectorEPI:
     def __init__(self, caminho_modelo, perfil: dict, conf_categoria: dict | None = None,
                  conf: float = CONF, iou: float = IOU):
         from ultralytics import YOLO  # import aqui para o --help funcionar sem ultralytics
 
-        # guarda a classe do import tardio (o --help roda sem ultralytics); o modelo auxiliar é carregado depois
-        self._YOLO = YOLO
         self.modelo = YOLO(str(caminho_modelo))
         self.conf, self.iou = conf, iou
         self.imgsz, self.dispositivo = perfil["imgsz"], perfil["dispositivo"]
@@ -401,33 +279,24 @@ class DetectorEPI:
         usadas = [i for i, c in self.mapa.items() if c]
         self.classes_usadas = usadas if len(usadas) < len(self.mapa) else None
 
-        # o detector de pessoa roda a cada N frames; nos outros reaproveita as últimas caixas
-        self.pessoa_a_cada = max(1, perfil["pessoa_a_cada"])
-        self._n_frame, self._pessoas = 0, []
-        self.modelo_pessoa, self.classes_pessoa = None, []
-
-        self._listar_classes()
-        self._carregar_modelo_pessoa(perfil["modelo_pessoa"])
-        self._avisar_classes()
-
-    def _listar_classes(self):
         print("\nClasses usadas:")
         for i, n in self.nomes.items():
             if self.mapa[i]:
                 print(f"  {i:>2}: {n:<18} -> {self.mapa[i]}")
 
-    def _carregar_modelo_pessoa(self, caminho):
-        """Se o modelo de EPI não detecta pessoas, usa um segundo modelo (ex.: COCO) só para isso."""
-        if self.tem_pessoa or not caminho or not Path(caminho).exists():
-            return
-        modelo = self._YOLO(str(caminho))
-        self.classes_pessoa = ids_da_categoria(modelo.names, "pessoa")
-        if self.classes_pessoa:
-            self.modelo_pessoa = modelo
-            self.tem_pessoa = True
-            print(f"\nPessoas detectadas pelo modelo auxiliar '{_rel(caminho)}'.")
+        # Se o modelo de EPI não detecta pessoas, usa um segundo modelo (ex.: COCO) só para isso.
+        # Ele roda a cada N frames; nos outros reaproveita as últimas caixas.
+        self.modelo_pessoa, self.classes_pessoa = None, []
+        self.pessoa_a_cada = max(1, perfil["pessoa_a_cada"])
+        self._n_frame, self._pessoas = 0, []
+        caminho = perfil["modelo_pessoa"]
+        if not self.tem_pessoa and caminho and Path(caminho).exists():
+            m = YOLO(str(caminho))
+            self.classes_pessoa = ids_da_categoria(m.names, "pessoa")
+            if self.classes_pessoa:
+                self.modelo_pessoa, self.tem_pessoa = m, True
+                print(f"\nPessoas detectadas pelo modelo auxiliar '{_rel(caminho)}'.")
 
-    def _avisar_classes(self):
         if not self.tem_pessoa:
             print("\n[AVISO] Nenhum modelo detecta 'pessoa'. Serão contadas apenas as"
                   " detecções explícitas de 'sem capacete'/'sem colete'.")
@@ -436,33 +305,32 @@ class DetectorEPI:
                       " nenhuma infração será detectada. Confira modelos/yolo26n.pt e yolo26s.pt.")
         print()
 
-    def _prever(self, modelo, frame, classes):
-        return modelo.predict(frame, conf=self.conf, iou=self.iou, imgsz=self.imgsz,
-                              device=self.dispositivo, classes=classes, verbose=False)[0]
+    def _prever(self, modelo, frame, classes) -> list:
+        """(caixa, confiança, classe) de cada detecção. A confiança fica em np.float32:
+        o limiar por categoria é comparado nesse tipo."""
+        caixas = modelo.predict(frame, conf=self.conf, iou=self.iou, imgsz=self.imgsz,
+                                device=self.dispositivo, classes=classes, verbose=False)[0].boxes
+        if caixas is None:
+            return []
+        return list(zip(caixas.xyxy.cpu().numpy(), caixas.conf.cpu().numpy(),
+                        caixas.cls.cpu().numpy().astype(int)))
 
-    def _detectar_epis(self, frame) -> tuple[list[Deteccao], list[Deteccao]]:
-        """Devolve (úteis, outras): úteis são as classes reconhecidas; outras, o resto."""
+    def detectar(self, frame) -> tuple[list[Deteccao], list[Deteccao]]:
+        """Devolve (úteis, outras): úteis são EPIs, "sem EPI" e pessoas; outras, as classes não mapeadas."""
         uteis, outras = [], []
-        for caixa, conf, classe in _caixas(self._prever(self.modelo, frame, self.classes_usadas)):
+        for caixa, conf, classe in self._prever(self.modelo, frame, self.classes_usadas):
             cat = self.mapa.get(classe)
             if conf < self.conf_categoria.get(cat, 0.0):
                 continue
             d = Deteccao(caixa=caixa, conf=float(conf), categoria=cat or "outra", nome=str(self.nomes[classe]))
             (uteis if cat else outras).append(d)
-        return uteis, outras
 
-    def _detectar_pessoas(self, frame) -> list[Deteccao]:
-        if self._n_frame % self.pessoa_a_cada == 0:
-            resultado = self._prever(self.modelo_pessoa, frame, self.classes_pessoa)
-            self._pessoas = [Deteccao(caixa=caixa, conf=float(conf), categoria="pessoa", nome="person")
-                             for caixa, conf, _ in _caixas(resultado)]
-        self._n_frame += 1
-        return self._pessoas
-
-    def detectar(self, frame) -> tuple[list[Deteccao], list[Deteccao]]:
-        uteis, outras = self._detectar_epis(frame)
         if self.modelo_pessoa is not None:
-            uteis += self._detectar_pessoas(frame)
+            if self._n_frame % self.pessoa_a_cada == 0:
+                self._pessoas = [Deteccao(caixa=c, conf=float(cf), categoria="pessoa", nome="person")
+                                 for c, cf, _ in self._prever(self.modelo_pessoa, frame, self.classes_pessoa)]
+            self._n_frame += 1
+            uteis += self._pessoas
         return uteis, outras
 
 
@@ -474,6 +342,7 @@ class Contagem(NamedTuple):
 
 
 def processar_frame(detector, frame, exigir) -> Contagem:
+    """Detecta, desenha as marcações no próprio frame e conta as infrações."""
     uteis, outras = detector.detectar(frame)
     status, orfas = avaliar_pessoas(uteis)
     itens_positivos = [d for d in uteis if d.categoria in ("capacete", "colete")]
@@ -488,20 +357,16 @@ def processar_frame(detector, frame, exigir) -> Contagem:
     return Contagem(len(status), n_infr, sem_cap, sem_col)
 
 
-# --------------------------------------------------------------------------- #
-# Fontes de vídeo
-# --------------------------------------------------------------------------- #
+# ---- Fontes de vídeo ------------------------------------------------------------- #
 def abrir_captura(fonte: str, largura: int = LARGURA, altura: int = ALTURA):
-    """Abre webcam (fonte numérica, DirectShow no Windows) ou arquivo/URL; só a webcam recebe a resolução."""
-    if fonte.isdigit():
-        backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
-        cap = cv2.VideoCapture(int(fonte), backend)
-        if not cap.isOpened() and backend != cv2.CAP_ANY:
-            cap = cv2.VideoCapture(int(fonte))
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, largura)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, altura)
-    else:
-        cap = cv2.VideoCapture(fonte)
+    """Webcam (fonte numérica) pelo DirectShow, com a resolução pedida; arquivo ou URL direto."""
+    if not fonte.isdigit():
+        return cv2.VideoCapture(fonte)
+    cap = cv2.VideoCapture(int(fonte), cv2.CAP_DSHOW)
+    if not cap.isOpened():  # algumas webcams só abrem pelo backend padrão
+        cap = cv2.VideoCapture(int(fonte))
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, largura)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, altura)
     return cap
 
 
@@ -543,48 +408,8 @@ class CapturaAoVivo:
         self.cap.release()
 
 
-# --------------------------------------------------------------------------- #
-# Execução (imagem e vídeo)
-# --------------------------------------------------------------------------- #
+# ---- Execução (imagem e vídeo) --------------------------------------------------- #
 JANELA = "Deteccao de EPI"
-TECLAS_SAIR = (ord("q"), 27)  # q ou ESC
-TECLA_PAUSA = ord("p")
-TECLA_PRINT = ord("s")
-
-
-class MedidorFPS:
-    """FPS real do laço (leitura + detecção + janela), suavizado por média móvel."""
-
-    def __init__(self):
-        self.fps = 0.0
-        self._anterior = None
-
-    def atualizar(self, agora: float) -> float:
-        if self._anterior is not None:
-            dt = max(agora - self._anterior, 1e-6)
-            self.fps = (1 / dt) if self.fps == 0 else 0.9 * self.fps + 0.1 * (1 / dt)
-        self._anterior = agora
-        return self.fps
-
-    def reiniciar(self):
-        """Esquece o último instante: o tempo parado (pausa) não entra no FPS."""
-        self._anterior = None
-
-
-def _eh_ao_vivo(fonte: str) -> bool:
-    """Webcam e câmera IP (frame mais recente) em oposição a arquivo de vídeo (todos os frames)."""
-    return fonte.isdigit() or fonte.lower().startswith(("rtsp://", "http://", "https://"))
-
-
-def _criar_gravador(cap, caminho: str | None) -> cv2.VideoWriter | None:
-    """Cria o gravador de vídeo com a taxa e o tamanho da fonte; None se não for para salvar."""
-    if not caminho:
-        return None
-    fps_fonte = cap.get(cv2.CAP_PROP_FPS) or 0
-    fps_fonte = fps_fonte if 1 < fps_fonte < 121 else 20
-    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    return cv2.VideoWriter(caminho, cv2.VideoWriter_fourcc(*"mp4v"), fps_fonte, (w, h))
 
 
 def rodar_imagem(detector, caminho, args, exigir):
@@ -611,14 +436,22 @@ def rodar_video(detector, args, exigir):
         sys.exit(f"Não consegui abrir a fonte '{args.fonte}'. Se for webcam, tente --fonte 1 "
                  "ou feche outros programas que estejam usando a câmera.")
 
-    # o gravador lê as propriedades da captura, então nasce antes do CapturaAoVivo
-    gravador = _criar_gravador(cap, args.salvar)
-    if _eh_ao_vivo(args.fonte):
+    # O gravador lê as propriedades da captura, então nasce antes do CapturaAoVivo.
+    gravador = None
+    if args.salvar:
+        fps_fonte = cap.get(cv2.CAP_PROP_FPS) or 0
+        fps_fonte = fps_fonte if 1 < fps_fonte < 121 else 20  # câmeras às vezes informam 0 ou lixo
+        tamanho = (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+        gravador = cv2.VideoWriter(args.salvar, cv2.VideoWriter_fourcc(*"mp4v"), fps_fonte, tamanho)
+
+    # Webcam e câmera IP: sempre o frame mais recente. Arquivo de vídeo: todos os frames, em ordem.
+    if args.fonte.isdigit() or args.fonte.lower().startswith(("rtsp://", "http://", "https://")):
         cap = CapturaAoVivo(cap)
+
     registro = RegistroOcorrencias(PASTA_OCORRENCIAS, INTERVALO_ALERTA, som=not args.sem_som)
     cv2.namedWindow(JANELA, cv2.WINDOW_NORMAL)
 
-    medidor, pausado, frames_infracao, ultimo_frame = MedidorFPS(), False, 0, None
+    fps, t_anterior, pausado, frames_infracao, ultimo_frame = 0.0, None, False, 0, None
     print("Rodando... (q/ESC sai, p pausa, s salva print)")
 
     while True:
@@ -629,7 +462,12 @@ def rodar_video(detector, args, exigir):
                     print("Falha ao ler a webcam.")
                 break
             c = processar_frame(detector, frame, exigir)
-            fps = medidor.atualizar(time.time())
+            # FPS real do laço (leitura + detecção + janela), suavizado por média móvel
+            agora = time.time()
+            if t_anterior is not None:
+                dt = max(agora - t_anterior, 1e-6)
+                fps = (1 / dt) if fps == 0 else 0.9 * fps + 0.1 * (1 / dt)
+            t_anterior = agora
 
             # Só alerta se a infração persistir alguns frames (evita falso alarme por 1 frame ruim)
             frames_infracao = frames_infracao + 1 if c.infratores > 0 else 0
@@ -642,18 +480,18 @@ def rodar_video(detector, args, exigir):
             ultimo_frame = frame
         elif ultimo_frame is not None:
             frame = ultimo_frame.copy()
-            desenhar_painel(frame, medidor.fps, 0, 0, exigir, False, True)
+            desenhar_painel(frame, fps, 0, 0, exigir, False, True)
 
         cv2.imshow(JANELA, frame)
         tecla = cv2.waitKey(1) & 0xFF
-        if tecla in TECLAS_SAIR:
+        if tecla in (ord("q"), 27):  # 27 = ESC
             break
-        if tecla == TECLA_PAUSA:
+        if tecla == ord("p"):
             pausado = not pausado
-            medidor.reiniciar()
-        if tecla == TECLA_PRINT and ultimo_frame is not None:
+            t_anterior = None  # o tempo pausado não entra no FPS
+        if tecla == ord("s") and ultimo_frame is not None:
             registro.registrar(ultimo_frame, 0, 0, 0, forcar=True)
-        if cv2.getWindowProperty(JANELA, cv2.WND_PROP_VISIBLE) < 1:
+        if cv2.getWindowProperty(JANELA, cv2.WND_PROP_VISIBLE) < 1:  # fechou no X
             break
 
     cap.release()
@@ -663,47 +501,34 @@ def rodar_video(detector, args, exigir):
     cv2.destroyAllWindows()
 
 
-# --------------------------------------------------------------------------- #
-# Dispositivo e linha de comando
-# --------------------------------------------------------------------------- #
+# ---- Dispositivo e linha de comando ---------------------------------------------- #
 def _rel(caminho) -> str:
     """Caminho para exibir: relativo a programa/ quando estiver dentro dela."""
     p = Path(caminho)
     return p.relative_to(PROGRAMA).as_posix() if p.is_relative_to(PROGRAMA) else str(p)
 
 
-CAPACIDADE_MINIMA_TESTADA = (8, 9)  # RTX série 40 (Ada)
-
-
-def _perfil_gpu_ou_none() -> dict | None:
-    """Perfil "gpu" da placa NVIDIA encontrada, ou None se o CUDA não estiver disponível."""
-    import torch  # só aqui: quem roda na CPU não paga o custo do import
-    if not torch.cuda.is_available():
-        return None
-    nome = torch.cuda.get_device_name(0)
-    if torch.cuda.get_device_capability(0) < CAPACIDADE_MINIMA_TESTADA:
-        print(f"[AVISO] {nome} é anterior à RTX série 40, que é o mínimo testado.")
-    return dict(PERFIS["gpu"], nome=f"{nome} (NVIDIA/CUDA)")
-
-
-def _com_modelo_pessoa_disponivel(perfil: dict) -> dict:
-    """Troca o modelo de pessoas do perfil pelo da GPU quando o dele não existe."""
+def escolher_dispositivo(gpu: bool, aviso_sem_gpu: str, cor=str) -> dict:
+    """Perfil "gpu" se pedido e houver NVIDIA (CUDA; feito para RTX série 40 ou 50), senão "cpu".
+    Sem GPU, imprime aviso_sem_gpu (pintado por cor) seguido do comando que instala a versão GPU.
+    O perfil traz "dispositivo", "nome" (para exibir), "imgsz", "modelo_pessoa" e "pessoa_a_cada"."""
+    perfil = dict(PERFIS["cpu"])
+    if gpu:
+        import torch  # só aqui: quem roda na CPU não paga o custo do import
+        if torch.cuda.is_available():
+            nome = torch.cuda.get_device_name(0)
+            if torch.cuda.get_device_capability(0) < (8, 9):  # 8.9 = RTX série 40 (Ada)
+                print(f"[AVISO] {nome} é anterior à RTX série 40, que é o mínimo testado.")
+            perfil = dict(PERFIS["gpu"], nome=f"{nome} (NVIDIA/CUDA)")
+        else:
+            print(cor(aviso_sem_gpu + "pip install -r requirements-gpu.txt"))
+    # sem o modelo de pessoas do perfil, usa o da GPU
     reserva = PERFIS["gpu"]["modelo_pessoa"]
     if not Path(perfil["modelo_pessoa"]).exists() and reserva.exists():
         print(f"[AVISO] '{_rel(perfil['modelo_pessoa'])}' não encontrado, usando '{_rel(reserva)}' "
               "para pessoas (mais lento).")
         perfil["modelo_pessoa"] = reserva
     return perfil
-
-
-def escolher_dispositivo(gpu: bool, aviso_sem_gpu: str, cor=str) -> dict:
-    """Perfil "gpu" se pedido e houver NVIDIA (CUDA; feito para RTX série 40 ou 50), senão "cpu".
-    Sem GPU, imprime aviso_sem_gpu (pintado por cor) seguido do comando que instala a versão GPU.
-    O perfil traz "dispositivo", "nome" (para exibir), "imgsz", "modelo_pessoa" e "pessoa_a_cada"."""
-    perfil = _perfil_gpu_ou_none() if gpu else None
-    if gpu and perfil is None:
-        print(cor(aviso_sem_gpu + "pip install -r requirements-gpu.txt"))
-    return _com_modelo_pessoa_disponivel(perfil or dict(PERFIS["cpu"]))
 
 
 def _ler_argumentos(argv=None) -> argparse.Namespace:
@@ -720,7 +545,6 @@ def _ler_argumentos(argv=None) -> argparse.Namespace:
 
 def main():
     args = _ler_argumentos()
-
     if not MODELO_EPI.exists():
         sys.exit(f"Modelo '{_rel(MODELO_EPI)}' não encontrado. Treine primeiro com:  python treinar.py")
 
