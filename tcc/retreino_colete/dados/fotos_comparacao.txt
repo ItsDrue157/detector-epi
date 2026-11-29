@@ -1,0 +1,7 @@
+frente: dados_colete/images/val\frente__20261128_182137__000150.jpg
+costas: dados_colete/images/val\costas__20261128_182202__000300.jpg
+aberto: dados_colete/images/val\aberto__20261128_182243__000270.jpg
+lado: dados_colete/images/val\lado__20261128_172917__000780.jpg
+bracos: dados_colete/images/val\bracos__20261128_182315__000260.jpg
+pouca_luz: dados_colete/images/val\pouca_luz__20261128_173312__000670.jpg
+sem_colete: dados_colete/images/val\sem_colete__20261128_182356__000320.jpg

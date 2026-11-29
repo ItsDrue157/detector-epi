@@ -1,0 +1,8 @@
+cenario,fotos_val,antes_com_colete,depois_com_colete,antes_conf_mediana,depois_conf_mediana,antes_conf_min,depois_conf_min
+frente,36,2,36,0.0,0.879,0.0,0.612
+costas,30,0,30,0.0,0.874,0.0,0.853
+lado,5,0,5,0.04,0.818,0.031,0.794
+aberto,34,0,34,0.0,0.843,0.0,0.79
+bracos,20,0,20,0.0,0.839,0.0,0.772
+pouca_luz,8,0,8,0.054,0.872,0.0,0.839
+sem_colete,46,0,0,0.0,0.0,0.0,0.0

@@ -47,6 +47,48 @@ Treino feito em 26/11/2026, numa NVIDIA RTX 5060. Levou 17 minutos e parou na é
 - O mAP50-95 do colete caiu de 0.875 para 0.826 (caixas menos justas).
 - O detector associa o capacete à pessoa pela região da cabeça. Quando a pessoa é detectada cortada, o capacete pode ficar fora dessa região (ver `comparacoes/capacete_2.jpg`).
 
+## `retreino_colete/`: re-treino para achar o colete padrão
+
+Treino feito em 28/11/2026, numa NVIDIA RTX 5060. Levou 18 minutos e parou na época 49 de 50 (o melhor resultado foi o da época 24). Lote escolhido automaticamente para usar ~80% da VRAM.
+
+| Arquivo / pasta | O que é | Uso sugerido no TCC |
+|---|---|---|
+| `index.html` | Relatório visual completo (abra no navegador) | Apresentação, visão geral |
+| `relatorio.md` | Relatório gerado pelo `treinar.py` | Copiar tabelas para o texto |
+| `comparacoes/` | Uma foto de validação por cenário, com o modelo antigo (ANTES) e o novo (DEPOIS) lado a lado, no detector de verdade | Figuras de resultado qualitativo |
+| `img/coleta.jpg` | Uma foto de treino de cada cenário com a caixa revisada | Descrição do dataset coletado |
+| `graficos/` | Mesmos gráficos do experimento do boné (loss, matriz de confusão, curvas PR/F1, lotes) | Metodologia e análise de erros |
+| `dados/metricas_detalhadas.json` | Precisão, recall, mAP50 e mAP50-95 por classe, antes e depois, na validação completa e só no dataset original, mais os números por cenário | Refazer tabelas e gráficos |
+| `dados/por_cenario.csv` | Fotos com colete encontrado e confiança, antes e depois, por cenário | Tabela por cenário |
+| `dados/results.csv`, `dados/args.yaml` | Métricas por época e hiperparâmetros | Reprodutibilidade |
+| `dados/fotos_comparacao.txt` | Quais fotos foram usadas em `comparacoes/` | Rastreabilidade |
+
+### Principais resultados
+
+| Métrica | Antes | Depois |
+|---|---|---|
+| Colete padrão não encontrado (133 fotos de validação, confiança 0.40) | 131 (98%) | **0 (0%)** |
+| Colete visto em quem está sem (46 fotos) | 0 | **0** |
+| Recall do colete (validação completa) | 0.394 | **0.991** |
+| mAP50-95 do colete (validação completa) | 0.442 | **0.757** |
+| mAP50-95 do colete (só dataset original) | 0.826 | 0.858 |
+| mAP50-95 do capacete (só dataset original) | 0.687 | 0.676 |
+| Boné confundido com capacete (47 fotos) | 0 | 0 |
+
+### Metodologia, em resumo
+
+1. Modelo base: o modelo do experimento do boné (`modelos/epi_backup.pt` depois deste treino).
+2. Coleta com o `coleta.py`: vídeos por cenário (frente, costas, lado, aberto, braços, pouca luz e sem colete), uma foto a cada 0,5 s, pulando repetidas. Cada foto foi revisada à mão (aceitar, redesenhar ou descartar), com o modelo sugerindo a caixa.
+3. 420 fotos: 241 para treino e 179 para validação, separadas **por vídeo** (nunca foto a foto).
+4. Treino com dataset original (1272) + boné (192) + colete padrão (241).
+5. Avaliação dos dois modelos nas mesmas imagens: validação completa, só dataset original e por cenário.
+
+### Limitações observadas
+
+- Todas as fotos do colete padrão são da mesma pessoa, no mesmo cômodo.
+- `lado` e `pouca_luz` têm só 5 e 8 fotos de validação.
+- Classes que o detector não usa pioraram: Operacional (mAP50 0.808 → 0.596 no dataset original) e precisão da Balaclava (0.972 → 0.874).
+
 ## Dataset e créditos
 
 - Dataset base: [anderson-vlsev/epi-d4clr](https://universe.roboflow.com/anderson-vlsev/epi-d4clr), versão 12, Roboflow, licença CC BY 4.0.

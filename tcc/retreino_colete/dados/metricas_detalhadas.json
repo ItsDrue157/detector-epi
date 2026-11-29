@@ -1,0 +1,273 @@
+{
+  "validacao_completa": {
+    "antes": {
+      "geral": {
+        "P": 0.872,
+        "R": 0.745,
+        "mAP50": 0.839,
+        "mAP50-95": 0.574
+      },
+      "classes": {
+        "Balaclava": {
+          "P": 0.972,
+          "R": 0.863,
+          "mAP50": 0.963,
+          "mAP50-95": 0.612
+        },
+        "C_eletrica": {
+          "P": 0.664,
+          "R": 0.971,
+          "mAP50": 0.956,
+          "mAP50-95": 0.738
+        },
+        "Capacete": {
+          "P": 0.935,
+          "R": 0.982,
+          "mAP50": 0.967,
+          "mAP50-95": 0.687
+        },
+        "Operacional": {
+          "P": 0.855,
+          "R": 0.516,
+          "mAP50": 0.776,
+          "mAP50-95": 0.393
+        },
+        "colete": {
+          "P": 0.933,
+          "R": 0.394,
+          "mAP50": 0.533,
+          "mAP50-95": 0.442
+        }
+      }
+    },
+    "depois": {
+      "geral": {
+        "P": 0.864,
+        "R": 0.863,
+        "mAP50": 0.896,
+        "mAP50-95": 0.631
+      },
+      "classes": {
+        "Balaclava": {
+          "P": 0.874,
+          "R": 0.911,
+          "mAP50": 0.956,
+          "mAP50-95": 0.608
+        },
+        "C_eletrica": {
+          "P": 0.678,
+          "R": 0.981,
+          "mAP50": 0.954,
+          "mAP50-95": 0.739
+        },
+        "Capacete": {
+          "P": 0.941,
+          "R": 1.0,
+          "mAP50": 0.987,
+          "mAP50-95": 0.676
+        },
+        "Operacional": {
+          "P": 0.846,
+          "R": 0.43,
+          "mAP50": 0.596,
+          "mAP50-95": 0.373
+        },
+        "colete": {
+          "P": 0.98,
+          "R": 0.991,
+          "mAP50": 0.987,
+          "mAP50-95": 0.757
+        }
+      }
+    }
+  },
+  "dataset_original": {
+    "antes": {
+      "geral": {
+        "P": 0.895,
+        "R": 0.864,
+        "mAP50": 0.935,
+        "mAP50-95": 0.656
+      },
+      "classes": {
+        "Balaclava": {
+          "P": 0.972,
+          "R": 0.862,
+          "mAP50": 0.963,
+          "mAP50-95": 0.612
+        },
+        "C_eletrica": {
+          "P": 0.772,
+          "R": 0.974,
+          "mAP50": 0.968,
+          "mAP50-95": 0.746
+        },
+        "Capacete": {
+          "P": 0.939,
+          "R": 0.982,
+          "mAP50": 0.967,
+          "mAP50-95": 0.687
+        },
+        "Operacional": {
+          "P": 0.862,
+          "R": 0.516,
+          "mAP50": 0.808,
+          "mAP50-95": 0.409
+        },
+        "colete": {
+          "P": 0.929,
+          "R": 0.988,
+          "mAP50": 0.966,
+          "mAP50-95": 0.826
+        }
+      }
+    },
+    "depois": {
+      "geral": {
+        "P": 0.862,
+        "R": 0.862,
+        "mAP50": 0.896,
+        "mAP50-95": 0.652
+      },
+      "classes": {
+        "Balaclava": {
+          "P": 0.874,
+          "R": 0.911,
+          "mAP50": 0.956,
+          "mAP50-95": 0.608
+        },
+        "C_eletrica": {
+          "P": 0.683,
+          "R": 0.983,
+          "mAP50": 0.962,
+          "mAP50-95": 0.744
+        },
+        "Capacete": {
+          "P": 0.941,
+          "R": 1.0,
+          "mAP50": 0.987,
+          "mAP50-95": 0.676
+        },
+        "Operacional": {
+          "P": 0.846,
+          "R": 0.43,
+          "mAP50": 0.596,
+          "mAP50-95": 0.373
+        },
+        "colete": {
+          "P": 0.967,
+          "R": 0.988,
+          "mAP50": 0.978,
+          "mAP50-95": 0.858
+        }
+      }
+    }
+  },
+  "por_cenario": {
+    "frente": {
+      "fotos": 36,
+      "antes": {
+        "com_colete_0.40": 2,
+        "conf_mediana": 0.0,
+        "conf_min": 0.0,
+        "conf_max": 0.52
+      },
+      "depois": {
+        "com_colete_0.40": 36,
+        "conf_mediana": 0.879,
+        "conf_min": 0.612,
+        "conf_max": 0.912
+      }
+    },
+    "costas": {
+      "fotos": 30,
+      "antes": {
+        "com_colete_0.40": 0,
+        "conf_mediana": 0.0,
+        "conf_min": 0.0,
+        "conf_max": 0.0
+      },
+      "depois": {
+        "com_colete_0.40": 30,
+        "conf_mediana": 0.874,
+        "conf_min": 0.853,
+        "conf_max": 0.91
+      }
+    },
+    "lado": {
+      "fotos": 5,
+      "antes": {
+        "com_colete_0.40": 0,
+        "conf_mediana": 0.04,
+        "conf_min": 0.031,
+        "conf_max": 0.176
+      },
+      "depois": {
+        "com_colete_0.40": 5,
+        "conf_mediana": 0.818,
+        "conf_min": 0.794,
+        "conf_max": 0.855
+      }
+    },
+    "aberto": {
+      "fotos": 34,
+      "antes": {
+        "com_colete_0.40": 0,
+        "conf_mediana": 0.0,
+        "conf_min": 0.0,
+        "conf_max": 0.035
+      },
+      "depois": {
+        "com_colete_0.40": 34,
+        "conf_mediana": 0.843,
+        "conf_min": 0.79,
+        "conf_max": 0.885
+      }
+    },
+    "bracos": {
+      "fotos": 20,
+      "antes": {
+        "com_colete_0.40": 0,
+        "conf_mediana": 0.0,
+        "conf_min": 0.0,
+        "conf_max": 0.286
+      },
+      "depois": {
+        "com_colete_0.40": 20,
+        "conf_mediana": 0.839,
+        "conf_min": 0.772,
+        "conf_max": 0.878
+      }
+    },
+    "pouca_luz": {
+      "fotos": 8,
+      "antes": {
+        "com_colete_0.40": 0,
+        "conf_mediana": 0.054,
+        "conf_min": 0.0,
+        "conf_max": 0.132
+      },
+      "depois": {
+        "com_colete_0.40": 8,
+        "conf_mediana": 0.872,
+        "conf_min": 0.839,
+        "conf_max": 0.895
+      }
+    },
+    "sem_colete": {
+      "fotos": 46,
+      "antes": {
+        "com_colete_0.40": 0,
+        "conf_mediana": 0.0,
+        "conf_min": 0.0,
+        "conf_max": 0.0
+      },
+      "depois": {
+        "com_colete_0.40": 0,
+        "conf_mediana": 0.0,
+        "conf_min": 0.0,
+        "conf_max": 0.0
+      }
+    }
+  }
+}
