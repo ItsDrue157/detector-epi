@@ -82,7 +82,7 @@ python detectar_epi.py --fonte video.mp4 --salvar resultado.mp4 --sem-som
 
 ---
 
-## 4. Re-treinar o modelo (ex.: boné, colete)
+## 4. Re-treinar o modelo (ex.: boné, colete, capacete)
 
 Faça o treino **no PC com a RTX**. Na CPU ele leva horas.
 
@@ -96,7 +96,7 @@ Faça o treino **no PC com a RTX**. Na CPU ele leva horas.
 
 **Passo 1: coletar fotos do colete padrão**
 
-O `coleta.py` tem só dois comandos e roda na CPU:
+O `coleta.py` tem dois comandos e roda na CPU. Sem dizer o EPI, ele coleta o colete:
 
 ```bash
 python coleta.py gravar      # 1. grava vídeos curtos por cenário
@@ -110,14 +110,14 @@ python coleta.py revisar     # 2. confere foto por foto e salva no dados_colete/
 - `sem_colete` é a mesma pessoa **sem colete**, com objetos verde-limão no fundo se tiver. Ensina o modelo a não ver colete onde não tem.
 - Se der, troque de pessoa, de roupa por baixo e de lugar entre os vídeos.
 
-**2. Revisar.** Passa pelos vídeos novos, uma foto a cada meio segundo (pulando as repetidas, de pessoa parada). O `modelos/epi.pt` desenha a caixa do colete em verde:
+**2. Revisar.** Passa pelos vídeos novos, uma foto a cada meio segundo (pulando as repetidas, de pessoa parada). O `modelos/epi.pt` desenha as caixas sugeridas (colete em verde, capacete em azul):
 - `ENTER` aceita e salva, `r` redesenha (arraste uma caixa por colete, `ENTER` a cada uma, `ESC` termina), `d` descarta, `q` sai.
 - **Caixa boa = justa no colete**, do ombro até a barra, sem pegar braço nem fundo.
 - **Costas:** quando o modelo diz `C_eletrica` ou `Operacional` (uniformes parecidos), a caixa vira colete. **Aberto:** as duas metades viram uma caixa só (se vier só uma metade, aperte `r`).
 - **De lado:** além da foto inteira, o modelo olha um recorte ampliado de cada pessoa, e é assim que ele acha o colete pequeno.
 - **Caixa amarela** = o modelo não achou nada e repetiu a caixa da foto anterior do mesmo vídeo. Se estiver certa, `ENTER`; senão, `r`.
 - Sem caixa num cenário com colete, o `ENTER` não salva: desenhe com `r` ou descarte com `d`.
-- Só o colete é rotulado (capacete e outros EPIs não entram).
+- Toda foto salva leva as caixas do capacete e do colete que estiverem na tela (o outro EPI é opcional). `x` apaga as caixas do EPI opcional.
 - No cenário `sem_colete` não aparece caixa de colete: é só aceitar (ou descartar).
 - Pode parar quando quiser: na próxima vez ele continua de onde parou.
 - A foto aceita vai direto para o `dados_colete/`, e o `dados_treino.yaml` é atualizado no fim.
@@ -128,13 +128,31 @@ python coleta.py revisar     # 2. confere foto por foto e salva no dados_colete/
 
 Os vídeos ficam em `coleta_colete/`, fora do git (são grandes). O `dados_colete/` gerado entra no git.
 
+**Passo 1b: coletar fotos do capacete**
+
+Mesmo fluxo do colete, com o EPI no comando:
+
+```bash
+python coleta.py gravar capacete      # 1. grava vídeos curtos por cenário
+python coleta.py revisar capacete     # 2. confere foto por foto e salva no dados_capacete/
+```
+
+Outra câmera: `python coleta.py gravar capacete 1`.
+- Cenários: `frente`, `costas`, `lado`, `cabeca_baixa`, `pouca_luz` e `sem_capacete`. **`costas` é o mais importante**, porque é onde o modelo atual mais erra.
+- `sem_capacete` é a pessoa com cabelo ou boné, **sem capacete**. Ensina o modelo a não ver capacete onde não tem.
+- Na revisão, a caixa do capacete é **azul** e a do colete é **verde**. Amarela = repetida da foto anterior. Toda foto salva leva as duas caixas.
+- Caixa boa = justa no capacete, sem pegar o rosto.
+- `ENTER` aceita, `r` e depois `c` (capacete) ou `v` (colete) redesenha só aquela caixa, `x` apaga as caixas do outro EPI (o opcional), `d` descarta, `q` sai.
+- Sem caixa de capacete, o `ENTER` não salva (só no `sem_capacete`): desenhe com `r` e `c`, ou descarte com `d`.
+- Os vídeos ficam em `coleta_capacete/`, fora do git. O `dados_capacete/` gerado entra no git.
+
 **Passo 2: treinar, partindo do modelo atual**
 
 ```bash
 python treinar.py --dados dados_treino.yaml --modelo-base modelos/epi.pt --epocas 50
 ```
 
-- O `dados_treino.yaml` é atualizado pelo `python coleta.py revisar` e junta o dataset original, as fotos de boné e as de colete. Assim o modelo aprende o colete sem esquecer o boné.
+- O `dados_treino.yaml` é atualizado pelo `python coleta.py revisar` e junta o dataset original, as fotos de boné, as de colete e as de capacete. Assim o modelo aprende colete e capacete sem esquecer o boné.
 - Leva uns 20 a 40 minutos na RTX.
 - No final aparece, para cada coleta, em quantas fotos o modelo ainda erra, antes e depois do treino: boné virando capacete, colete padrão não encontrado e colete visto em quem está sem (fotos `sem_colete`).
 - O novo modelo vira o `modelos/epi.pt` e o anterior vira o `modelos/epi_backup.pt`.

@@ -74,3 +74,14 @@ def test_pode_aceitar():
     assert not coleta.pode_aceitar(so_colete, "capacete", False)
     assert coleta.pode_aceitar(so_colete, "colete", False)
     assert coleta.pode_aceitar(so_colete, "capacete", True)
+
+
+def test_yaml_inclui_capacete(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for p in ("dados_bone", "dados_capacete"):
+        (tmp_path / p / "images").mkdir(parents=True)
+    coleta.escrever_yaml_treino({0: "Capacete", 1: "colete"}, tmp_path / "y.yaml")
+    texto = (tmp_path / "y.yaml").read_text(encoding="utf-8")
+    assert "  - dados_capacete/images/train" in texto and "  - dados_capacete/images/val" in texto
+    assert "dados_colete" not in texto
+    assert texto.index("dados_bone") < texto.index("dados_capacete")

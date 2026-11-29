@@ -7,7 +7,7 @@ Coleta de EPI (colete padrão ou capacete) para re-treinar o modelo.
 O EPI padrão é o colete (verde-limão com faixas refletivas). A câmera padrão é a 0
 (outra câmera: python coleta.py gravar capacete 1).
 
-Só o EPI escolhido é rotulado (nenhum outro). Nenhuma foto entra no dataset sem você ver. Treino e validação são separados POR
+Cada foto salva leva as caixas do capacete e do colete. Nenhuma foto entra no dataset sem você ver. Treino e validação são separados POR
 VÍDEO (o 1º vídeo com fotos de cada cenário vai para o treino; os seguintes, para
 a validação até ela ter ~25%), então a validação nunca tem fotos quase iguais às de treino.
 
@@ -125,15 +125,15 @@ def juntar_caixas(caixas):
     return caixas
 
 
-def escrever_yaml_treino(nomes):
-    """dados_treino.yaml: dataset original + fotos de boné + fotos do colete padrão."""
-    extras = [p for p in ("dados_bone", "dados_colete") if Path(p, "images").is_dir()]
+def escrever_yaml_treino(nomes, destino=Path("dados_treino.yaml")):
+    """dados_treino.yaml: dataset original + fotos de boné, do colete padrão e do capacete."""
+    extras = [p for p in ("dados_bone", "dados_colete", "dados_capacete") if Path(p, "images").is_dir()]
     linhas = ["# dataset de treino: original + fotos coletadas", "train:", "  - teste/train/images"]
     linhas += [f"  - {p}/images/train" for p in extras]
     linhas += ["val:", "  - teste/valid/images"]
     linhas += [f"  - {p}/images/val" for p in extras]
     linhas += [f"nc: {len(nomes)}", f"names: {[nomes[i] for i in sorted(nomes)]}"]
-    Path("dados_treino.yaml").write_text("\n".join(linhas) + "\n", encoding="utf-8")
+    destino.write_text("\n".join(linhas) + "\n", encoding="utf-8")
 
 
 # --------------------------------------------------------------------------- #
