@@ -328,7 +328,15 @@ def bipe():
     threading.Thread(target=_tocar, daemon=True).start()
 
 
+CABECALHO_CSV = ["data_hora", "pessoas", "sem_capacete", "sem_colete", "imagem"]
+
+
 class RegistroOcorrencias:
+    """Salva o print de cada ocorrência e anota uma linha em registro.csv.
+
+    Alertas automáticos respeitam o intervalo mínimo; o print manual (forcar) não.
+    """
+
     def __init__(self, pasta: Path, intervalo_s: float, som: bool):
         self.pasta = pasta
         self.intervalo = intervalo_s
@@ -337,9 +345,11 @@ class RegistroOcorrencias:
         self.pasta.mkdir(parents=True, exist_ok=True)
         self.csv = self.pasta / "registro.csv"
         if not self.csv.exists():
-            with open(self.csv, "w", newline="", encoding="utf-8") as f:
-                csv.writer(f, delimiter=";").writerow(
-                    ["data_hora", "pessoas", "sem_capacete", "sem_colete", "imagem"])
+            self._anotar_csv(CABECALHO_CSV, modo="w")
+
+    def _anotar_csv(self, linha: list, modo: str = "a"):
+        with open(self.csv, modo, newline="", encoding="utf-8") as f:
+            csv.writer(f, delimiter=";").writerow(linha)
 
     def registrar(self, frame, n_pessoas, sem_cap, sem_col, forcar=False) -> bool:
         agora = time.time()
@@ -349,9 +359,7 @@ class RegistroOcorrencias:
         carimbo = datetime.now().strftime("%Y-%m-%d_%H-%M-%S-%f")[:-3]
         arq = self.pasta / f"ocorrencia_{carimbo}.jpg"
         cv2.imwrite(str(arq), frame)
-        with open(self.csv, "a", newline="", encoding="utf-8") as f:
-            csv.writer(f, delimiter=";").writerow(
-                [datetime.now().isoformat(timespec="seconds"), n_pessoas, sem_cap, sem_col, arq.name])
+        self._anotar_csv([datetime.now().isoformat(timespec="seconds"), n_pessoas, sem_cap, sem_col, arq.name])
         if self.som and not forcar:
             bipe()
         print(f"[ALERTA] {carimbo}  sem capacete: {sem_cap}  sem colete: {sem_col}  -> {arq}")
@@ -481,6 +489,7 @@ def processar_frame(detector, frame, exigir) -> Contagem:
 # Fontes de vídeo
 # --------------------------------------------------------------------------- #
 def abrir_captura(fonte: str, largura: int = LARGURA, altura: int = ALTURA):
+    """Abre webcam (fonte numérica, DirectShow no Windows) ou arquivo/URL; só a webcam recebe a resolução."""
     if fonte.isdigit():
         backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
         cap = cv2.VideoCapture(int(fonte), backend)
@@ -519,6 +528,7 @@ class CapturaAoVivo:
                 break
 
     def read(self):
+        """Espera até 5 s por um frame novo e devolve (ok, frame) do mais recente."""
         self.novo.wait(timeout=5)
         self.novo.clear()
         with self.trava:
@@ -530,18 +540,60 @@ class CapturaAoVivo:
         self.cap.release()
 
 
+JANELA = "Deteccao de EPI"
+TECLAS_SAIR = (ord("q"), 27)  # q ou ESC
+TECLA_PAUSA = ord("p")
+TECLA_PRINT = ord("s")
+
+
+class MedidorFPS:
+    """FPS real do laço (leitura + detecção + janela), suavizado por média móvel."""
+
+    def __init__(self):
+        self.fps = 0.0
+        self._anterior = None
+
+    def atualizar(self, agora: float) -> float:
+        if self._anterior is not None:
+            dt = max(agora - self._anterior, 1e-6)
+            self.fps = (1 / dt) if self.fps == 0 else 0.9 * self.fps + 0.1 * (1 / dt)
+        self._anterior = agora
+        return self.fps
+
+    def reiniciar(self):
+        """Esquece o último instante: o tempo parado (pausa) não entra no FPS."""
+        self._anterior = None
+
+
+def _eh_ao_vivo(fonte: str) -> bool:
+    """Webcam e câmera IP (frame mais recente) em oposição a arquivo de vídeo (todos os frames)."""
+    return fonte.isdigit() or fonte.lower().startswith(("rtsp://", "http://", "https://"))
+
+
+def _criar_gravador(cap, caminho: str | None):
+    if not caminho:
+        return None
+    fps_fonte = cap.get(cv2.CAP_PROP_FPS) or 0
+    fps_fonte = fps_fonte if 1 < fps_fonte < 121 else 20
+    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    return cv2.VideoWriter(caminho, cv2.VideoWriter_fourcc(*"mp4v"), fps_fonte, (w, h))
+
+
 def rodar_imagem(detector, caminho, args, exigir):
     frame = cv2.imread(caminho)
     if frame is None:
         sys.exit(f"Não consegui abrir a imagem: {caminho}")
     t0 = time.time()
-    n_p, n_i, sc, scol = processar_frame(detector, frame, exigir)
-    desenhar_painel(frame, 1 / max(time.time() - t0, 1e-6), n_p, n_i, exigir, n_i > 0, False)
+    c = processar_frame(detector, frame, exigir)
+    desenhar_painel(frame, 1 / max(time.time() - t0, 1e-6), c.pessoas, c.infratores, exigir,
+                    c.infratores > 0, False)
     saida = args.salvar or str(Path(caminho).with_name(Path(caminho).stem + "_epi.jpg"))
     cv2.imwrite(saida, frame)
-    print(f"Pessoas: {n_p} | sem capacete: {sc} | sem colete: {scol} | resultado salvo em {saida}")
-    cv2.namedWindow("Deteccao de EPI", cv2.WINDOW_NORMAL)
-    cv2.imshow("Deteccao de EPI", frame)
+    print(f"Pessoas: {c.pessoas} | sem capacete: {c.sem_capacete} | sem colete: {c.sem_colete}"
+          f" | resultado salvo em {saida}")
+    cv2.namedWindow(JANELA, cv2.WINDOW_NORMAL)
+    cv2.imshow(JANELA, frame)
     cv2.waitKey(0)
     cv2.destroyAllWindows()
 
@@ -552,24 +604,14 @@ def rodar_video(detector, args, exigir):
         sys.exit(f"Não consegui abrir a fonte '{args.fonte}'. Se for webcam, tente --fonte 1 "
                  "ou feche outros programas que estejam usando a câmera.")
 
-    gravador = None
-    if args.salvar:
-        fps_fonte = cap.get(cv2.CAP_PROP_FPS) or 0
-        fps_fonte = fps_fonte if 1 < fps_fonte < 121 else 20
-        w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        gravador = cv2.VideoWriter(args.salvar, cv2.VideoWriter_fourcc(*"mp4v"), fps_fonte, (w, h))
-
-    # webcam e câmera IP: sempre o frame mais recente. Arquivo de vídeo: todos os frames, em ordem.
-    if args.fonte.isdigit() or args.fonte.lower().startswith(("rtsp://", "http://", "https://")):
+    # o gravador lê as propriedades da captura, então nasce antes do CapturaAoVivo
+    gravador = _criar_gravador(cap, args.salvar)
+    if _eh_ao_vivo(args.fonte):
         cap = CapturaAoVivo(cap)
-
     registro = RegistroOcorrencias(PASTA_OCORRENCIAS, INTERVALO_ALERTA, som=not args.sem_som)
-    janela = "Deteccao de EPI"
-    cv2.namedWindow(janela, cv2.WINDOW_NORMAL)
+    cv2.namedWindow(JANELA, cv2.WINDOW_NORMAL)
 
-    fps, pausado, frames_infracao = 0.0, False, 0
-    ultimo_frame, t_anterior = None, None
+    medidor, pausado, frames_infracao, ultimo_frame = MedidorFPS(), False, 0, None
     print("Rodando... (q/ESC sai, p pausa, s salva print)")
 
     while True:
@@ -579,37 +621,32 @@ def rodar_video(detector, args, exigir):
                 if args.fonte.isdigit():
                     print("Falha ao ler a webcam.")
                 break
-            n_p, n_i, sc, scol = processar_frame(detector, frame, exigir)
-            # FPS real do loop (leitura + detecção + janela), não só da detecção
-            agora = time.time()
-            if t_anterior is not None:
-                dt = max(agora - t_anterior, 1e-6)
-                fps = (1 / dt) if fps == 0 else 0.9 * fps + 0.1 * (1 / dt)
-            t_anterior = agora
+            c = processar_frame(detector, frame, exigir)
+            fps = medidor.atualizar(time.time())
 
             # Só alerta se a infração persistir alguns frames (evita falso alarme por 1 frame ruim)
-            frames_infracao = frames_infracao + 1 if n_i > 0 else 0
+            frames_infracao = frames_infracao + 1 if c.infratores > 0 else 0
             alerta = frames_infracao >= FRAMES_CONFIRMACAO
-            desenhar_painel(frame, fps, n_p, n_i, exigir, alerta, False)
+            desenhar_painel(frame, fps, c.pessoas, c.infratores, exigir, alerta, False)
             if alerta:
-                registro.registrar(frame, n_p, sc, scol)
+                registro.registrar(frame, c.pessoas, c.sem_capacete, c.sem_colete)
             if gravador is not None:
                 gravador.write(frame)
             ultimo_frame = frame
         elif ultimo_frame is not None:
             frame = ultimo_frame.copy()
-            desenhar_painel(frame, fps, 0, 0, exigir, False, True)
+            desenhar_painel(frame, medidor.fps, 0, 0, exigir, False, True)
 
-        cv2.imshow(janela, frame)
+        cv2.imshow(JANELA, frame)
         tecla = cv2.waitKey(1) & 0xFF
-        if tecla in (ord("q"), 27):
+        if tecla in TECLAS_SAIR:
             break
-        if tecla == ord("p"):
+        if tecla == TECLA_PAUSA:
             pausado = not pausado
-            t_anterior = None  # o tempo pausado não entra no FPS
-        if tecla == ord("s") and ultimo_frame is not None:
+            medidor.reiniciar()
+        if tecla == TECLA_PRINT and ultimo_frame is not None:
             registro.registrar(ultimo_frame, 0, 0, 0, forcar=True)
-        if cv2.getWindowProperty(janela, cv2.WND_PROP_VISIBLE) < 1:
+        if cv2.getWindowProperty(JANELA, cv2.WND_PROP_VISIBLE) < 1:
             break
 
     cap.release()
