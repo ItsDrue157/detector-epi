@@ -294,7 +294,7 @@ def relatorio_md(caminho, args, disp_nome, duracao_total, geral, geral_antes, li
         f"- Data: {time.strftime('%d/%m/%Y %H:%M')}",
         f"- Dataset: `{args.dados}`",
         f"- Modelo base: `{args.modelo_base}`",
-        f"- Épocas pedidas: {args.epocas} · imgsz {args.imgsz} · lote {args.batch}",
+        f"- Épocas pedidas: {args.epocas} · imgsz {args.imgsz} · lote {getattr(args, 'lote_real', args.batch)}",
         f"- Dispositivo: {disp_nome}",
         f"- Duração: {duracao_total}",
         "",
@@ -353,7 +353,9 @@ def main():
                     help="YAML do dataset (padrão: Construction-PPE, baixado automaticamente)")
     ap.add_argument("--epocas", type=int, default=100)
     ap.add_argument("--imgsz", type=int, default=640)
-    ap.add_argument("--batch", type=int, default=8, help="fotos por lote na VRAM. 8 cabe folgado em 8 GB; use 4 se travar")
+    ap.add_argument("--batch", type=float, default=0.8,
+                    help="abaixo de 1 = fração da VRAM (0.8 = o YOLO escolhe o lote que usa ~80%% da placa); "
+                         "1 ou mais = lote fixo (ex.: 8)")
     ap.add_argument("--paciencia", type=int, default=25, help="para antes se não melhorar por N épocas")
     ap.add_argument("--dispositivo", default=None, help="'cpu' ou '0' (NVIDIA). Padrão: automático")
     ap.add_argument("--workers", type=int, default=2, help="processos da CPU que preparam as fotos (cada um gasta ~1 GB de RAM). 0 = mínimo")
@@ -375,7 +377,8 @@ def main():
     linha_info("Dataset", args.dados)
     linha_info("Modelo base", args.modelo_base if not args.retomar else f"retomando {pasta_treino}")
     linha_info("Dispositivo", disp_nome)
-    linha_info("Imagem", f"{args.imgsz}px · lote {args.batch}")
+    linha_info("Imagem", f"{args.imgsz}px · " + (f"lote automático (~{args.batch:.0%} da VRAM)" if args.batch < 1
+                                                  else f"lote {int(args.batch)}"))
     linha_info("Saída", f"{pasta_treino}/  →  modelos/epi.pt")
 
     painel = Painel(silencioso=not args.log_completo)
@@ -395,7 +398,7 @@ def main():
                 data=args.dados,
                 epochs=args.epocas,
                 imgsz=args.imgsz,
-                batch=args.batch,
+                batch=args.batch if args.batch < 1 else int(args.batch),
                 patience=args.paciencia,
                 device=dispositivo,
                 workers=args.workers,
@@ -410,6 +413,8 @@ def main():
         print(f"  python treinar.py --nome {args.nome} --retomar")
         sys.exit(1)
     duracao_total = duracao(time.time() - t_inicio)
+    if getattr(modelo, "trainer", None):  # lote escolhido de fato (no automático, pela fração da VRAM)
+        args.lote_real = modelo.trainer.batch_size
 
     melhor = Path(modelo.trainer.best) if getattr(modelo, "trainer", None) else pasta_treino / "weights" / "best.pt"
     if not melhor.exists():
