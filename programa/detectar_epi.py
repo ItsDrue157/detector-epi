@@ -33,6 +33,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -361,15 +362,16 @@ class RegistroOcorrencias:
 # Detector
 # --------------------------------------------------------------------------- #
 class DetectorEPI:
-    def __init__(self, caminho_modelo, conf, iou, imgsz, dispositivo, modelo_pessoa=None, conf_categoria=None,
-                 pessoa_a_cada=1):
+    def __init__(self, caminho_modelo, perfil: dict, conf_categoria: dict | None = None,
+                 conf: float = CONF, iou: float = IOU):
         from ultralytics import YOLO  # import aqui para o --help funcionar sem ultralytics
 
+        self._YOLO = YOLO
         self.modelo = YOLO(str(caminho_modelo))
-        self.conf, self.iou, self.imgsz = conf, iou, imgsz
+        self.conf, self.iou = conf, iou
+        self.imgsz, self.dispositivo = perfil["imgsz"], perfil["dispositivo"]
         # confiança mínima própria por categoria (ex.: capacete mais rígido para não aceitar boné)
         self.conf_categoria = {k: v for k, v in (conf_categoria or {}).items() if v is not None}
-        self.dispositivo = dispositivo
         self.nomes = self.modelo.names
         self.mapa = {i: categoria_da_classe(n) for i, n in self.nomes.items()}
         self.tem_pessoa = "pessoa" in self.mapa.values()
@@ -378,24 +380,33 @@ class DetectorEPI:
         usadas = [i for i, c in self.mapa.items() if c]
         self.classes_usadas = usadas if len(usadas) < len(self.mapa) else None
 
+        # o detector de pessoa roda a cada N frames; nos outros reaproveita as últimas caixas
+        self.pessoa_a_cada = max(1, perfil["pessoa_a_cada"])
+        self._n_frame, self._pessoas = 0, []
+        self.modelo_pessoa, self.classes_pessoa = None, []
+
+        self._listar_classes()
+        self._carregar_modelo_pessoa(perfil["modelo_pessoa"])
+        self._avisar_classes()
+
+    def _listar_classes(self):
         print("\nClasses usadas:")
         for i, n in self.nomes.items():
             if self.mapa[i]:
                 print(f"  {i:>2}: {n:<18} -> {self.mapa[i]}")
 
-        # Se o modelo de EPI não detecta pessoas, usa um segundo modelo (ex.: COCO) só para isso.
-        self.modelo_pessoa, self.classes_pessoa = None, []
-        # o detector de pessoa roda a cada N frames; nos outros reaproveita as últimas caixas
-        self.pessoa_a_cada = max(1, pessoa_a_cada)
-        self._n_frame, self._pessoas = 0, []
-        if not self.tem_pessoa and modelo_pessoa and Path(modelo_pessoa).exists():
-            m = YOLO(str(modelo_pessoa))
-            self.classes_pessoa = ids_da_categoria(m.names, "pessoa")
-            if self.classes_pessoa:
-                self.modelo_pessoa = m
-                self.tem_pessoa = True
-                print(f"\nPessoas detectadas pelo modelo auxiliar '{_rel(modelo_pessoa)}'.")
+    def _carregar_modelo_pessoa(self, caminho):
+        """Se o modelo de EPI não detecta pessoas, usa um segundo modelo (ex.: COCO) só para isso."""
+        if self.tem_pessoa or not caminho or not Path(caminho).exists():
+            return
+        modelo = self._YOLO(str(caminho))
+        self.classes_pessoa = ids_da_categoria(modelo.names, "pessoa")
+        if self.classes_pessoa:
+            self.modelo_pessoa = modelo
+            self.tem_pessoa = True
+            print(f"\nPessoas detectadas pelo modelo auxiliar '{_rel(caminho)}'.")
 
+    def _avisar_classes(self):
         if not self.tem_pessoa:
             print("\n[AVISO] Nenhum modelo detecta 'pessoa'. Serão contadas apenas as"
                   " detecções explícitas de 'sem capacete'/'sem colete'.")
@@ -404,37 +415,54 @@ class DetectorEPI:
                       " nenhuma infração será detectada. Confira modelos/yolo26n.pt e yolo26s.pt.")
         print()
 
-    def detectar(self, frame) -> tuple[list[Deteccao], list[Deteccao]]:
-        r = self.modelo.predict(frame, conf=self.conf, iou=self.iou, imgsz=self.imgsz,
-                                device=self.dispositivo, classes=self.classes_usadas,
-                                verbose=False)[0]
-        uteis, outras = [], []
-        caixas = confs = classes = []
-        if r.boxes is not None:
-            caixas, confs = r.boxes.xyxy.cpu().numpy(), r.boxes.conf.cpu().numpy()
-            classes = r.boxes.cls.cpu().numpy().astype(int)
-        for c, cf, cl in zip(caixas, confs, classes):
-            cat = self.mapa.get(cl)
-            if cf < self.conf_categoria.get(cat, 0.0):
-                continue
-            d = Deteccao(caixa=c, conf=float(cf), categoria=cat or "outra", nome=str(self.nomes[cl]))
-            (uteis if cat else outras).append(d)
+    def _prever(self, modelo, frame, classes):
+        return modelo.predict(frame, conf=self.conf, iou=self.iou, imgsz=self.imgsz,
+                              device=self.dispositivo, classes=classes, verbose=False)[0]
 
+    def _detectar_epis(self, frame) -> tuple[list[Deteccao], list[Deteccao]]:
+        """Devolve (úteis, outras): úteis são as classes reconhecidas; outras, o resto."""
+        uteis, outras = [], []
+        for caixa, conf, classe in _caixas(self._prever(self.modelo, frame, self.classes_usadas)):
+            cat = self.mapa.get(classe)
+            if conf < self.conf_categoria.get(cat, 0.0):
+                continue
+            d = Deteccao(caixa=caixa, conf=conf, categoria=cat or "outra", nome=str(self.nomes[classe]))
+            (uteis if cat else outras).append(d)
+        return uteis, outras
+
+    def _detectar_pessoas(self, frame) -> list[Deteccao]:
+        if self._n_frame % self.pessoa_a_cada == 0:
+            resultado = self._prever(self.modelo_pessoa, frame, self.classes_pessoa)
+            self._pessoas = [Deteccao(caixa=caixa, conf=conf, categoria="pessoa", nome="person")
+                             for caixa, conf, _ in _caixas(resultado)]
+        self._n_frame += 1
+        return self._pessoas
+
+    def detectar(self, frame) -> tuple[list[Deteccao], list[Deteccao]]:
+        uteis, outras = self._detectar_epis(frame)
         if self.modelo_pessoa is not None:
-            if self._n_frame % self.pessoa_a_cada == 0:
-                rp = self.modelo_pessoa.predict(frame, conf=self.conf, iou=self.iou, imgsz=self.imgsz,
-                                                device=self.dispositivo, classes=self.classes_pessoa,
-                                                verbose=False)[0]
-                self._pessoas = []
-                if rp.boxes is not None:
-                    for c, cf in zip(rp.boxes.xyxy.cpu().numpy(), rp.boxes.conf.cpu().numpy()):
-                        self._pessoas.append(Deteccao(caixa=c, conf=float(cf), categoria="pessoa", nome="person"))
-            self._n_frame += 1
-            uteis.extend(self._pessoas)
+            uteis += self._detectar_pessoas(frame)
         return uteis, outras
 
 
-def processar_frame(detector, frame, exigir):
+def _caixas(resultado) -> list[tuple[np.ndarray, float, int]]:
+    """(caixa, confiança, classe) de cada detecção do resultado do YOLO."""
+    if resultado.boxes is None:
+        return []
+    caixas = resultado.boxes.xyxy.cpu().numpy()
+    confs = resultado.boxes.conf.cpu().numpy()
+    classes = resultado.boxes.cls.cpu().numpy().astype(int)
+    return [(c, float(cf), int(cl)) for c, cf, cl in zip(caixas, confs, classes)]
+
+
+class Contagem(NamedTuple):
+    pessoas: int
+    infratores: int
+    sem_capacete: int
+    sem_colete: int
+
+
+def processar_frame(detector, frame, exigir) -> Contagem:
     uteis, outras = detector.detectar(frame)
     status, orfas = avaliar_pessoas(uteis)
     itens_positivos = [d for d in uteis if d.categoria in ("capacete", "colete")]
@@ -446,7 +474,7 @@ def processar_frame(detector, frame, exigir):
     sem_cap = sum("capacete" in f for f in faltas) + orfas.count("sem_capacete")
     sem_col = sum("colete" in f for f in faltas) + orfas.count("sem_colete")
     n_infr = sum(bool(f) for f in faltas) + len(orfas)
-    return len(status), n_infr, sem_cap, sem_col
+    return Contagem(len(status), n_infr, sem_cap, sem_col)
 
 
 # --------------------------------------------------------------------------- #
@@ -639,8 +667,7 @@ def main():
     print(f"Rodando na {'GPU' if perfil['dispositivo'] != 'cpu' else 'CPU'} · imagem {perfil['imgsz']} · "
           f"pessoas: {_rel(perfil['modelo_pessoa'])} a cada {perfil['pessoa_a_cada']} frame(s)")
 
-    detector = DetectorEPI(MODELO_EPI, CONF, IOU, perfil["imgsz"], perfil["dispositivo"], perfil["modelo_pessoa"],
-                           {"capacete": CONF_CAPACETE, "colete": CONF_COLETE}, perfil["pessoa_a_cada"])
+    detector = DetectorEPI(MODELO_EPI, perfil, {"capacete": CONF_CAPACETE, "colete": CONF_COLETE})
     exigir = set(args.exigir)
 
     if Path(args.fonte).suffix.lower() in EXT_IMAGEM:

@@ -162,8 +162,7 @@ def perfil_teste(tmp_path, pessoa_a_cada=3):
 
 def criar_detector(caminho_modelo, perfil, conf_categoria=None):
     # Único ponto que conhece a assinatura do construtor (a Task 4 muda só aqui).
-    return de.DetectorEPI(caminho_modelo, de.CONF, de.IOU, perfil["imgsz"], perfil["dispositivo"],
-                          perfil["modelo_pessoa"], conf_categoria, perfil["pessoa_a_cada"])
+    return de.DetectorEPI(caminho_modelo, perfil, conf_categoria)
 
 def test_detector_filtra_classes_e_confianca(yolo_falso, tmp_path):
     d = criar_detector("epi.pt", perfil_teste(tmp_path), {"capacete": 0.7, "colete": None})
