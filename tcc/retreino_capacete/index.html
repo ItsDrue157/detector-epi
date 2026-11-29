@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Re-treino do Detector de EPI · capacete branco</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: relatório técnico em coluna única, faixa de destaque com o resultado principal, depois métricas, imagens e processo */
+:root {
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --fg: #1c232b;
+  --muted: #5d6874;
+  --line: #dfe3e8;
+  --accent: #d98a00;       /* amarelo de sinalização, escurecido para ler no claro */
+  --accent-soft: #fff3d6;
+  --good: #2f8a4c;
+  --bad: #c2412d;
+  --bar-old: #b7c0ca;
+  --display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12161b; --surface: #1a2027; --fg: #e6eaee; --muted: #9aa5b1; --line: #2c343d;
+  --accent: #f2b233; --accent-soft: #2b2416; --good: #5cc27e; --bad: #f07a63; --bar-old: #4a5562;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12161b; --surface: #1a2027; --fg: #e6eaee; --muted: #9aa5b1; --line: #2c343d;
+  --accent: #f2b233; --accent-soft: #2b2416; --good: #5cc27e; --bad: #f07a63; --bar-old: #4a5562;
+  color-scheme: dark }
+
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 980px; margin: 0 auto; padding-block: 40px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 48px; }
+h1, h2 { font-family: var(--display); font-weight: 700; letter-spacing: .01em; text-wrap: balance; margin: 0; line-height: 1.05; }
+h1 { font-size: clamp(2.2rem, 5vw, 3.2rem); }
+h2 { font-size: 1.7rem; }
+h3 { font-size: 1rem; margin: 0; font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+.eyebrow { font-family: var(--mono); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+section { display: grid; gap: 18px; min-width: 0; }
+
+header { display: grid; gap: 14px; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 22px; color: var(--muted); font-size: .9rem; }
+.meta b { color: var(--fg); font-weight: 500; }
+
+.hero { background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 10px; padding: 26px; display: grid; grid-template-columns: 1.2fr 1fr; gap: 28px; align-items: center; }
+.hero .big { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.hero .from { font-family: var(--display); font-size: 3rem; color: var(--bad); text-decoration: line-through; text-decoration-thickness: 3px; }
+.hero .to { font-family: var(--display); font-size: 4.6rem; color: var(--good); line-height: 1; }
+.hero .unit { color: var(--muted); }
+.dots { display: grid; grid-template-columns: repeat(38, 1fr); gap: 3px; }
+.dots i { aspect-ratio: 1; border-radius: 50%; background: var(--bar-old); display: block; }
+.dots i.err { background: var(--bad); }
+.dots.after i { background: var(--good); }
+.dotrow { display: grid; gap: 6px; }
+.dotrow span { font-size: .8rem; color: var(--muted); }
+
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: grid; gap: 14px; min-width: 0; }
+.metric { display: grid; grid-template-columns: 92px 1fr 118px; gap: 10px; align-items: center; font-size: .9rem; }
+.bars { display: grid; gap: 3px; }
+.bar { height: 9px; border-radius: 2px; background: var(--bar-old); }
+.bar.new { background: var(--accent); }
+.vals { text-align: right; white-space: nowrap; }
+.up { color: var(--good); } .down { color: var(--bad); } .flat { color: var(--muted); }
+.legend { display: flex; gap: 16px; font-size: .8rem; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+
+.tbl { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; min-width: 560px; }
+th, td { padding: 10px 14px; text-align: right; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 500; color: var(--muted); font-size: .78rem; letter-spacing: .04em; text-transform: uppercase; }
+tr:last-child td { border-bottom: 0; }
+tr.off td { color: var(--muted); }
+.tag { font-family: var(--mono); font-size: .7rem; padding: 2px 6px; border-radius: 4px; background: var(--accent-soft); color: var(--fg); margin-left: 6px; }
+
+figure { margin: 0; display: grid; gap: 8px; }
+figure img { border-radius: 8px; border: 1px solid var(--line); width: 100%; height: auto; display: block; background: #fff; }
+figcaption { font-size: .88rem; color: var(--muted); }
+.gallery { display: grid; gap: 22px; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+
+.steps { display: grid; gap: 0; border-left: 2px solid var(--line); margin-left: 6px; }
+.step { padding: 0 0 18px 20px; position: relative; display: grid; gap: 4px; }
+.step::before { content: ""; position: absolute; left: -7px; top: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }
+.step:last-child { padding-bottom: 0; }
+.note { border-left: 3px solid var(--accent); padding: 4px 0 4px 16px; display: grid; gap: 8px; }
+ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 70ch; }
+
+@media (max-width: 720px) {
+  .hero, .cards, .two { grid-template-columns: 1fr; }
+  .metric { grid-template-columns: 78px 1fr 104px; }
+  .hero .to { font-size: 3.6rem; }
+}
+</style>
+<div class="wrap">
+
+<header>
+  <span class="eyebrow">Detector de EPI · relatório de treino · experimento 3</span>
+  <h1>Re-treino com o capacete branco</h1>
+  <p>O modelo foi treinado de novo com tudo o que já existia (dataset original, boné e colete padrão) mais 179 fotos revisadas do <b>capacete branco</b>. O modelo antigo perdia esse capacete com frequência, principalmente com a pessoa de costas, de cabeça baixa ou com pouca luz. Este relatório compara o modelo antigo (<span class="num">epi_backup.pt</span>) com o novo (<span class="num">epi.pt</span>).</p>
+  <div class="meta">
+    <span>Data <b>28/11/2026</b></span>
+    <span>GPU <b>RTX 5060</b></span>
+    <span>Duração <b>33 min</b></span>
+    <span>Épocas <b>50 de 50</b> (melhor na 28)</span>
+    <span>Lote <b>17</b> (automático, ~80% da VRAM) · <b>0 workers</b></span>
+  </div>
+</header>
+
+<section class="hero" aria-label="Resultado principal">
+  <div style="display:grid;gap:10px">
+    <span class="eyebrow">Capacete não reconhecido pelo detector</span>
+    <div class="big"><span class="from num">86</span><span class="to num">0</span><span class="unit">de 152 fotos com capacete</span></div>
+    <p>Com o modelo antigo, o detector marcava <b>"SEM CAPACETE"</b> em 57% das fotos coletadas de alguém usando o capacete branco. Com o novo, em nenhuma. <b>Atenção:</b> essas fotos foram usadas no treino. O "depois" mostra que o modelo aprendeu o capacete, mas não prova que ele acerta em vídeos novos (ver Pontos de atenção).</p>
+  </div>
+  <div style="display:grid;gap:14px">
+    <div class="dotrow"><span>Antes · 86 erros</span><div class="dots" id="dots-antes"></div></div>
+    <div class="dotrow"><span>Depois · 0 erros</span><div class="dots after" id="dots-depois"></div></div>
+  </div>
+</section>
+
+<section>
+  <h2>Por cenário</h2>
+  <p>As fotos coletadas de cada cenário passaram pelo detector de verdade (<span class="num">detectar_epi.py</span>, perfil GPU, confiança 0.40), exigindo só o capacete. "Certo" conta as fotos em que o detector disse CAPACETE OK. Em <b>sem_capacete</b>, a coluna conta as fotos em que ele viu capacete, e o certo é não ver em nenhuma.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Cenário</th><th>Fotos</th><th>Certo antes</th><th>Certo depois</th><th>Confiança antes</th><th>Confiança depois</th></tr></thead>
+    <tbody id="cenarios"></tbody>
+  </table></div>
+  <p style="color:var(--muted);font-size:.88rem">Confiança = mediana da maior confiança de capacete em cada foto. A coluna "antes" é uma medida justa, porque o modelo antigo nunca viu essas fotos. A coluna "depois" é otimista, porque são as fotos do treino. O pior caso do modelo antigo era a <b>pouca luz</b> (2 de 22), seguida de <b>cabeça baixa</b> (6 de 17) e <b>costas</b> (15 de 36).</p>
+</section>
+
+<section>
+  <h2>Antes e depois nas imagens</h2>
+  <p>Mesma foto, mesmo programa (<span class="num">detectar_epi.py</span>), só trocando o modelo. Aqui o detector exige só o capacete. Caixa vermelha: SEM CAPACETE. Caixa verde: CAPACETE OK. Caixa azul: o capacete encontrado e a confiança. Em cada cenário com capacete foi escolhida uma foto em que o modelo antigo errava.</p>
+  <div class="gallery">
+    <figure><img src="comparacoes/costas.jpg" alt="Pessoa de costas com capacete branco: antes SEM CAPACETE, depois CAPACETE OK"><figcaption>De costas, o caso que motivou este experimento. Antes, "SEM CAPACETE" com o capacete na cabeça. Depois, "CAPACETE OK".</figcaption></figure>
+    <div class="two">
+      <figure><img src="comparacoes/frente.jpg" alt="De frente, antes e depois"><figcaption>De frente: mesmo nesse cenário, o modelo antigo perdia 22 de 56 fotos.</figcaption></figure>
+      <figure><img src="comparacoes/lado.jpg" alt="De lado, antes e depois"><figcaption>De lado.</figcaption></figure>
+    </div>
+    <div class="two">
+      <figure><img src="comparacoes/cabeca_baixa.jpg" alt="Cabeça baixa, antes e depois"><figcaption>Olhando para baixo ou para cima.</figcaption></figure>
+      <figure><img src="comparacoes/pouca_luz.jpg" alt="Pouca luz, antes e depois"><figcaption>Com pouca luz: era o pior cenário (2 de 22 antes).</figcaption></figure>
+    </div>
+    <figure><img src="comparacoes/sem_capacete.jpg" alt="Pessoa sem capacete, SEM CAPACETE nas duas versões"><figcaption>Sem capacete: as duas versões marcam "SEM CAPACETE". O modelo novo não passou a ver capacete no cabelo.</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h2>Colete e capacete</h2>
+  <p>São as duas classes que o detector usa, medidas na validação completa (dataset original + boné + colete padrão). Essa validação ainda <b>não tem fotos do capacete branco</b>, então o capacete medido aqui é o do dataset original. Mesmo assim, ele melhorou um pouco (mAP50-95 de 0.676 para 0.693). O colete continua acima de 0.99 de recall.</p>
+  <div class="legend"><span><i style="background:var(--bar-old)"></i>Antes</span><span><i style="background:var(--accent)"></i>Depois</span></div>
+  <div class="cards" id="cards"></div>
+</section>
+
+<section>
+  <h2>Não esqueceu o que já sabia</h2>
+  <p>A mesma comparação, mas só no dataset original (Roboflow), sem nenhuma foto coletada. Serve para conferir se aprender o capacete branco estragou o que o modelo já sabia.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Classe (mAP50-95)</th><th>Antes</th><th>Depois</th><th>Diferença</th></tr></thead>
+    <tbody id="original"></tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Métricas gerais</h2>
+  <p>Médias das 5 classes do modelo na validação completa, incluindo as que o detector não usa.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Métrica</th><th>Antes</th><th>Depois</th><th>Diferença</th></tr></thead>
+    <tbody id="geral"></tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Todas as classes</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>Classe</th><th>Precisão</th><th>Recall</th><th>mAP50</th><th>mAP50-95</th><th>Δ mAP50-95</th></tr></thead>
+    <tbody id="classes"></tbody>
+  </table></div>
+  <p style="color:var(--muted);font-size:.88rem">Valores do modelo novo na validação completa. Balaclava, C_eletrica e Operacional ficam desligadas no detector e não aparecem na tela.</p>
+</section>
+
+<section>
+  <h2>O dataset coletado</h2>
+  <p>São 179 fotos do capacete branco, todas revisadas à mão com o <span class="num">coleta.py revisar capacete</span>. Foi gravado um vídeo por cenário, então todas as fotos foram para o treino e nenhuma para a validação.</p>
+  <figure><img src="img/coleta.jpg" alt="Uma foto de cada cenário com a caixa do capacete"><figcaption>Uma foto de cada cenário, com a caixa revisada (azul). Em sem_capacete não há caixa.</figcaption></figure>
+  <div class="tbl"><table>
+    <thead><tr><th>Cenário</th><th>Treino</th><th>Validação</th></tr></thead>
+    <tbody id="coleta"></tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>O que foi feito</h2>
+  <div class="steps">
+    <div class="step"><h3>Modo capacete no coleta.py</h3><p>O mesmo fluxo do colete ganhou um modo para o capacete: <span class="num">coleta.py gravar capacete</span> e <span class="num">revisar capacete</span>. Cada foto salva leva as caixas do capacete e do colete, para que um EPI não ensine o modelo a ignorar o outro. Para achar o capacete pequeno (de costas, de lado), o modelo também olha um recorte ampliado da cabeça de cada pessoa.</p></div>
+    <div class="step"><h3>Gravação por cenário</h3><p>Frente, costas, lado, cabeça baixa, pouca luz e sem capacete (exemplo negativo, com o capacete fora da imagem). Foi usado só o capacete branco do projeto.</p></div>
+    <div class="step"><h3>Revisão foto a foto</h3><p>Uma foto a cada meio segundo, pulando as repetidas. O modelo sugere a caixa e uma pessoa aceita, redesenha ou descarta.</p></div>
+    <div class="step"><h3>Treino a partir do modelo atual</h3><p>No treino entraram o dataset original (1272), o boné (192), o colete padrão (241) e o capacete branco (179). O treino começou dos pesos do modelo do experimento 2 e rodou as 50 épocas, com o melhor resultado na 28. Usou lote automático (~80% da VRAM) e 0 workers, o que derrubou o pico de RAM de 8,8 GB para 3,6 GB.</p></div>
+    <div class="step"><h3>Troca do modelo</h3><p>O novo virou <span class="num">modelos/epi.pt</span>. O anterior ficou em <span class="num">modelos/epi_backup.pt</span>.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Gráficos do treino</h2>
+  <div class="two">
+    <figure><img src="img/resultados.jpg" alt="Curvas de loss e métricas por época"><figcaption>Loss e métricas por época.</figcaption></figure>
+    <figure><img src="img/confusao.jpg" alt="Matriz de confusão normalizada"><figcaption>Matriz de confusão normalizada. A coluna "background" mostra detecções que não existiam.</figcaption></figure>
+  </div>
+  <p style="color:var(--muted);font-size:.88rem">Os demais gráficos (curvas PR e F1, lotes de treino e de validação) estão em <span class="num">graficos/</span>. Os números brutos estão em <span class="num">dados/</span>.</p>
+</section>
+
+<section class="note">
+  <h2>Pontos de atenção</h2>
+  <ul>
+    <li><b>Não há validação do capacete branco.</b> Com um vídeo por cenário, as 179 fotos foram todas para o treino. O "antes" de cada cenário é justo, porque o modelo antigo nunca viu essas fotos, mas o "depois" foi medido nas fotos de treino. Para uma medida honesta, falta gravar mais um vídeo por cenário (principalmente costas e lado) e comparar os dois modelos nele.</li>
+    <li>Todas as fotos são <b>da mesma pessoa, no mesmo cômodo</b>, com um único capacete. Vale testar ao vivo no local de uso antes da apresentação.</li>
+    <li>O colete caiu um pouco na validação completa (mAP50-95 de 0.757 para 0.741), mas subiu no dataset original (de 0.858 para 0.867), e o recall continua em 0.995.</li>
+    <li>A Operacional, que o detector não usa, segue fraca (mAP50 0.553).</li>
+  </ul>
+</section>
+
+</div>
+
+<script>
+const D = {"usadas": {"Capacete": {"P": [0.941, 0.944], "R": [1.0, 1.0], "mAP50": [0.987, 0.987], "mAP50-95": [0.676, 0.693]}, "colete": {"P": [0.98, 0.969], "R": [0.991, 0.995], "mAP50": [0.987, 0.989], "mAP50-95": [0.757, 0.741]}}, "geral": [["Precisão", 0.864, 0.891], ["Recall", 0.862, 0.861], ["mAP50", 0.896, 0.889], ["mAP50-95", 0.631, 0.631]], "original": [["Capacete", 0.676, 0.693, true], ["colete", 0.858, 0.867, true], ["Balaclava", 0.608, 0.609, false], ["C_eletrica", 0.744, 0.749, false], ["Operacional", 0.373, 0.366, false], ["Geral (5 classes)", 0.652, 0.657, null]], "classes": [["Balaclava", 0.969, 0.951, 0.97, 0.609, 0.001, false], ["C_eletrica", 0.741, 0.975, 0.948, 0.745, 0.006, false], ["Capacete", 0.944, 1.0, 0.987, 0.693, 0.017, true], ["Operacional", 0.832, 0.386, 0.553, 0.366, -0.007, false], ["colete", 0.969, 0.995, 0.989, 0.741, -0.016, true]], "cenarios": [["frente", 56, 34, 56, 0.479, 0.863], ["costas", 36, 15, 36, 0.192, 0.872], ["lado", 21, 9, 21, 0.266, 0.845], ["cabeca_baixa", 17, 6, 17, 0.195, 0.84], ["pouca_luz", 22, 2, 22, 0.094, 0.828], ["sem_capacete", 27, 0, 0, 0.0, 0.0]], "coleta": [["frente", 56, 0], ["costas", 36, 0], ["lado", 21, 0], ["cabeca_baixa", 17, 0], ["pouca_luz", 22, 0], ["sem_capacete", 27, 0]], "antes_err": 86, "depois_err": 0, "n": 152};
+const dots = (id, err, n) => { const el = document.getElementById(id);
+  el.innerHTML = Array.from({length: n}, (_, i) => `<i class="${i < err ? 'err' : ''}"></i>`).join(''); };
+dots('dots-antes', D.antes_err, D.n); dots('dots-depois', D.depois_err, D.n);
+const fmtD = d => { const c = Math.abs(d) < 0.005 ? 'flat' : d > 0 ? 'up' : 'down';
+  return `<span class="${c}">${d >= 0 ? '+' : ''}${d.toFixed(3)}</span>`; };
+const rot = { P: 'Precisão', R: 'Recall', mAP50: 'mAP50', 'mAP50-95': 'mAP50-95' };
+document.getElementById('cards').innerHTML = Object.entries(D.usadas).map(([nome, m]) => `
+  <div class="card"><h3>${nome}</h3>
+  ${Object.entries(m).map(([k, [a, d]]) => `
+    <div class="metric"><span>${rot[k]}</span>
+      <div class="bars"><div class="bar" style="width:${a * 100}%"></div><div class="bar new" style="width:${d * 100}%"></div></div>
+      <span class="vals num">${d.toFixed(3)} ${fmtD(d - a)}</span></div>`).join('')}
+  </div>`).join('');
+const linha = ([n, a, d, u]) => `<tr class="${u === false ? 'off' : ''}"><td>${n}${u ? '<span class="tag">usada</span>' : ''}</td><td class="num">${a.toFixed(3)}</td><td class="num">${d.toFixed(3)}</td><td class="num">${fmtD(d - a)}</td></tr>`;
+document.getElementById('geral').innerHTML = D.geral.map(([n, a, d]) => linha([n, a, d, null])).join('');
+document.getElementById('original').innerHTML = D.original.map(linha).join('');
+document.getElementById('classes').innerHTML = D.classes.map(([n, p, r, m50, m, d, u]) =>
+  `<tr class="${u ? '' : 'off'}"><td>${n}${u ? '<span class="tag">usada</span>' : ''}</td><td class="num">${p.toFixed(3)}</td><td class="num">${r.toFixed(3)}</td><td class="num">${m50.toFixed(3)}</td><td class="num">${m.toFixed(3)}</td><td class="num">${fmtD(d)}</td></tr>`).join('');
+document.getElementById('cenarios').innerHTML = D.cenarios.map(([c, n, a, d, ca, cd]) => {
+  const neg = c === 'sem_capacete';
+  const fmt = x => `<span class="${neg ? (x === 0 ? 'up' : 'down') : (x === n ? 'up' : x === 0 ? 'down' : 'flat')}">${x} de ${n}</span>`;
+  return `<tr><td>${c}</td><td class="num">${n}</td><td class="num">${fmt(a)}</td><td class="num">${fmt(d)}</td><td class="num">${ca.toFixed(2)}</td><td class="num">${cd.toFixed(2)}</td></tr>`; }).join('');
+const tr = D.coleta.reduce((s, x) => s + x[1], 0), va = D.coleta.reduce((s, x) => s + x[2], 0);
+document.getElementById('coleta').innerHTML = D.coleta.map(([c, t, v]) => `<tr><td>${c}</td><td class="num">${t}</td><td class="num">${v}</td></tr>`).join('')
+  + `<tr><td><b>Total</b></td><td class="num"><b>${tr}</b></td><td class="num"><b>${va}</b></td></tr>`;
+</script>

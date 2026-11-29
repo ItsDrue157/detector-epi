@@ -1,0 +1,7 @@
+cenario,fotos,antes_achou_capacete,antes_detector_certo,antes_conf_mediana,antes_conf_min,depois_achou_capacete,depois_detector_certo,depois_conf_mediana,depois_conf_min
+frente,56,34,34,0.479,0.0,56,56,0.863,0.805
+costas,36,15,15,0.192,0.0,36,36,0.872,0.812
+lado,21,9,9,0.266,0.0,21,21,0.845,0.791
+cabeca_baixa,17,6,6,0.195,0.0,17,17,0.84,0.784
+pouca_luz,22,2,2,0.094,0.0,22,22,0.828,0.807
+sem_capacete,27,0,27,0.0,0.0,0,27,0.0,0.0

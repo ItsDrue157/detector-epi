@@ -1,0 +1,6 @@
+frente: dados_capacete/images/train/frente__20261128_214121__000330.jpg (antigo errava)
+costas: dados_capacete/images/train/costas__20261128_214155__000350.jpg (antigo errava)
+lado: dados_capacete/images/train/lado__20261128_214232__000350.jpg (antigo errava)
+cabeca_baixa: dados_capacete/images/train/cabeca_baixa__20261128_214301__000080.jpg (antigo errava)
+pouca_luz: dados_capacete/images/train/pouca_luz__20261128_214416__000450.jpg (antigo errava)
+sem_capacete: dados_capacete/images/train/sem_capacete__20261128_214507__000260.jpg (antigo já acertava)
