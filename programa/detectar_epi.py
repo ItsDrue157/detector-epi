@@ -235,40 +235,70 @@ def texto_com_fundo(img, texto, org, cor_fundo, escala=0.55, cor_texto=BRANCO, e
     return th + base + 6
 
 
+COR_DO_ITEM = {"capacete": AZUL, "colete": AMARELO}  # o resto usa CINZA
+ROTULO_FALTA = {"sem_capacete": "SEM CAPACETE", "sem_colete": "SEM COLETE"}
+
+# Medidas dos rótulos da pessoa, em pixels (mexer aqui muda os pixels desenhados)
+ALTURA_ROTULO = 22         # espaço reservado por linha de rótulo
+TOPO_MINIMO_ROTULO = 36    # abaixo disso os rótulos não cabem acima da caixa
+FOLGA_ROTULO = 2           # distância entre os rótulos e a caixa
+DESLOCAMENTO_TEXTO = 18    # baseline do texto dentro de cada linha
+
+ALTURA_FAIXA_PAINEL = 34   # faixa escurecida no topo, onde fica o texto do painel
+
+
+def _rotulos_da_pessoa(falta: list[str], exigir: set[str]) -> list[tuple[str, tuple]]:
+    """Texto e cor de cada linha de rótulo, na ordem capacete, colete."""
+    linhas = []
+    for epi in ("capacete", "colete"):
+        if epi not in exigir:
+            continue
+        if epi in falta:
+            linhas.append((f"SEM {epi.upper()}", VERMELHO))
+        else:
+            linhas.append((f"{epi.upper()} OK", VERDE))
+    return linhas
+
+
+def _desenhar_item(frame, d: Deteccao):
+    cor = COR_DO_ITEM.get(d.categoria, CINZA)
+    x1, y1, x2, y2 = d.caixa.astype(int)
+    cv2.rectangle(frame, (x1, y1), (x2, y2), cor, 1)
+    texto_com_fundo(frame, f"{d.nome} {d.conf:.2f}", (x1, y1), cor, escala=0.4)
+
+
+def _desenhar_pessoa(frame, s: StatusPessoa, exigir):
+    falta = s.faltando(exigir)
+    x1, y1, x2, y2 = s.caixa.astype(int)
+    cv2.rectangle(frame, (x1, y1), (x2, y2), VERMELHO if falta else VERDE, 2)
+    linhas = _rotulos_da_pessoa(falta, exigir)
+    # rótulos acima da caixa (para não cobrir o rosto/capacete); dentro se não couber
+    topo = y1 - ALTURA_ROTULO * len(linhas) - FOLGA_ROTULO
+    y = topo if topo > TOPO_MINIMO_ROTULO else y1
+    for texto, cor in linhas:
+        y += texto_com_fundo(frame, texto, (x1, y + DESLOCAMENTO_TEXTO), cor, escala=0.5)
+
+
+def _desenhar_orfa(frame, d: Deteccao):
+    x1, y1, x2, y2 = d.caixa.astype(int)
+    cv2.rectangle(frame, (x1, y1), (x2, y2), VERMELHO, 2)
+    rotulo = ROTULO_FALTA[d.categoria]
+    texto_com_fundo(frame, f"{rotulo} {d.conf:.2f}", (x1, y1), VERMELHO, escala=0.5)
+
+
 def desenhar(frame, status, orfas, outras, exigir):
+    # ordem importa: o que vem depois cobre o que veio antes
     for d in outras:
-        cor = {"capacete": AZUL, "colete": AMARELO}.get(d.categoria, CINZA)
-        x1, y1, x2, y2 = d.caixa.astype(int)
-        cv2.rectangle(frame, (x1, y1), (x2, y2), cor, 1)
-        texto_com_fundo(frame, f"{d.nome} {d.conf:.2f}", (x1, y1), cor, escala=0.4)
-
+        _desenhar_item(frame, d)
     for s in status:
-        falta = s.faltando(exigir)
-        cor = VERDE if not falta else VERMELHO
-        x1, y1, x2, y2 = s.caixa.astype(int)
-        cv2.rectangle(frame, (x1, y1), (x2, y2), cor, 2)
-        linhas = []
-        if "capacete" in exigir:
-            linhas.append("CAPACETE OK" if "capacete" not in falta else "SEM CAPACETE")
-        if "colete" in exigir:
-            linhas.append("COLETE OK" if "colete" not in falta else "SEM COLETE")
-        # rótulos acima da caixa (para não cobrir o rosto/capacete); dentro se não couber
-        altura_rotulos = 22 * len(linhas)
-        y = y1 - altura_rotulos - 2 if y1 - altura_rotulos - 2 > 36 else y1
-        for ln in linhas:
-            c = VERDE if "OK" in ln else VERMELHO
-            y += texto_com_fundo(frame, ln, (x1, y + 18), c, escala=0.5)
-
+        _desenhar_pessoa(frame, s, exigir)
     for d in orfas:
-        x1, y1, x2, y2 = d.caixa.astype(int)
-        cv2.rectangle(frame, (x1, y1), (x2, y2), VERMELHO, 2)
-        rotulo = "SEM CAPACETE" if d.categoria == "sem_capacete" else "SEM COLETE"
-        texto_com_fundo(frame, f"{rotulo} {d.conf:.2f}", (x1, y1), VERMELHO, escala=0.5)
+        _desenhar_orfa(frame, d)
 
 
 def desenhar_painel(frame, fps, n_pessoas, n_infratores, exigir, alerta_ativo, pausado):
     h, w = frame.shape[:2]
-    faixa = frame[:34]  # escurece só a faixa do topo, sem copiar o frame inteiro
+    faixa = frame[:ALTURA_FAIXA_PAINEL]  # escurece só a faixa do topo, sem copiar o frame inteiro
     cv2.addWeighted(faixa, 0.45, np.zeros_like(faixa), 0.55, 0, faixa)
     info = (f"FPS: {fps:4.1f}   Pessoas: {n_pessoas}   Sem EPI: {n_infratores}   "
             f"Exigindo: {' + '.join(sorted(exigir))}")
