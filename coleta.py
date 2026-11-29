@@ -127,12 +127,16 @@ def juntar_caixas(caixas):
 
 
 def escrever_yaml_treino(nomes, destino=Path("dados_treino.yaml")):
-    """dados_treino.yaml: dataset original + fotos de boné, do colete padrão e do capacete."""
-    extras = [p for p in ("dados_bone", "dados_colete", "dados_capacete") if Path(p, "images").is_dir()]
+    """dados_treino.yaml: dataset original + fotos de boné, do colete padrão e do capacete.
+    Só entra pasta com foto: o git não guarda pasta vazia (ex.: val de quem gravou
+    1 vídeo por cenário) e o YOLO recusa o treino se um caminho não existir."""
+    def com_fotos(split):
+        return [f"  - {p}/images/{split}" for p in ("dados_bone", "dados_colete", "dados_capacete")
+                if any(Path(p, "images", split).glob("*.jpg"))]
     linhas = ["# dataset de treino: original + fotos coletadas", "train:", "  - teste/train/images"]
-    linhas += [f"  - {p}/images/train" for p in extras]
+    linhas += com_fotos("train")
     linhas += ["val:", "  - teste/valid/images"]
-    linhas += [f"  - {p}/images/val" for p in extras]
+    linhas += com_fotos("val")
     linhas += [f"nc: {len(nomes)}", f"names: {[nomes[i] for i in sorted(nomes)]}"]
     destino.write_text("\n".join(linhas) + "\n", encoding="utf-8")
 

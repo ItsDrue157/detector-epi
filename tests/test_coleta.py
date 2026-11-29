@@ -79,9 +79,25 @@ def test_pode_aceitar():
 def test_yaml_inclui_capacete(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     for p in ("dados_bone", "dados_capacete"):
-        (tmp_path / p / "images").mkdir(parents=True)
+        for s in ("train", "val"):
+            (tmp_path / p / "images" / s).mkdir(parents=True)
+            (tmp_path / p / "images" / s / "x.jpg").touch()
     coleta.escrever_yaml_treino({0: "Capacete", 1: "colete"}, tmp_path / "y.yaml")
     texto = (tmp_path / "y.yaml").read_text(encoding="utf-8")
     assert "  - dados_capacete/images/train" in texto and "  - dados_capacete/images/val" in texto
     assert "dados_colete" not in texto
     assert texto.index("dados_bone") < texto.index("dados_capacete")
+
+
+def test_yaml_pula_pasta_sem_fotos(tmp_path, monkeypatch):
+    # 1 vídeo por cenário = val vazia; o git não guarda pasta vazia e o YOLO
+    # recusa caminho que não existe, então a pasta não pode entrar no yaml.
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "dados_capacete" / "images" / "train").mkdir(parents=True)
+    (tmp_path / "dados_capacete" / "images" / "train" / "x.jpg").touch()
+    (tmp_path / "dados_capacete" / "images" / "val").mkdir()  # existe, mas vazia
+    coleta.escrever_yaml_treino({0: "Capacete", 1: "colete"}, tmp_path / "y.yaml")
+    texto = (tmp_path / "y.yaml").read_text(encoding="utf-8")
+    assert "  - dados_capacete/images/train" in texto
+    assert "dados_capacete/images/val" not in texto
+    assert "  - teste/valid/images" in texto
