@@ -111,13 +111,13 @@ python coleta.py revisar     # 2. confere foto por foto e salva no dados_colete/
 - Se der, troque de pessoa, de roupa por baixo e de lugar entre os vídeos.
 
 **2. Revisar.** Passa pelos vídeos novos, uma foto a cada meio segundo (pulando as repetidas, de pessoa parada). O `modelos/epi.pt` desenha as caixas sugeridas (colete em verde, capacete em azul):
-- `ENTER` aceita e salva, `r` redesenha (arraste uma caixa por colete, `ENTER` a cada uma, `ESC` termina), `d` descarta, `q` sai.
+- `ENTER` aceita e salva, `r` e depois `v` redesenha o colete (arraste uma caixa por colete, `ENTER` a cada uma, `ESC` termina), `d` descarta, `q` sai.
 - **Caixa boa = justa no colete**, do ombro até a barra, sem pegar braço nem fundo.
 - **Costas:** quando o modelo diz `C_eletrica` ou `Operacional` (uniformes parecidos), a caixa vira colete. **Aberto:** as duas metades viram uma caixa só (se vier só uma metade, aperte `r`).
 - **De lado:** além da foto inteira, o modelo olha um recorte ampliado de cada pessoa, e é assim que ele acha o colete pequeno.
 - **Caixa amarela** = o modelo não achou nada e repetiu a caixa da foto anterior do mesmo vídeo. Se estiver certa, `ENTER`; senão, `r`.
 - Sem caixa num cenário com colete, o `ENTER` não salva: desenhe com `r` ou descarte com `d`.
-- Toda foto salva leva as caixas do capacete e do colete que estiverem na tela (o outro EPI é opcional). `x` apaga as caixas do EPI opcional.
+- Toda foto salva leva as caixas do capacete e do colete que estiverem na tela (o outro EPI é opcional; no `sem_colete` o colete nunca recebe caixa). `x` apaga as caixas do EPI opcional.
 - No cenário `sem_colete` não aparece caixa de colete: é só aceitar (ou descartar).
 - Pode parar quando quiser: na próxima vez ele continua de onde parou.
 - A foto aceita vai direto para o `dados_colete/`, e o `dados_treino.yaml` é atualizado no fim.
@@ -140,7 +140,7 @@ python coleta.py revisar capacete     # 2. confere foto por foto e salva no dado
 Outra câmera: `python coleta.py gravar capacete 1`.
 - Cenários: `frente`, `costas`, `lado`, `cabeca_baixa`, `pouca_luz` e `sem_capacete`. **`costas` é o mais importante**, porque é onde o modelo atual mais erra.
 - `sem_capacete` é a pessoa com cabelo ou boné, **sem capacete**. Ensina o modelo a não ver capacete onde não tem.
-- Na revisão, a caixa do capacete é **azul** e a do colete é **verde**. Amarela = repetida da foto anterior. Toda foto salva leva as duas caixas.
+- Na revisão, a caixa do capacete é **azul** e a do colete é **verde**. Amarela = repetida da foto anterior. Toda foto salva leva as duas caixas (menos a do EPI do modo no cenário negativo, `sem_capacete`, que nunca recebe caixa).
 - Caixa boa = justa no capacete, sem pegar o rosto.
 - `ENTER` aceita, `r` e depois `c` (capacete) ou `v` (colete) redesenha só aquela caixa, `x` apaga as caixas do outro EPI (o opcional), `d` descarta, `q` sai.
 - Sem caixa de capacete, o `ENTER` não salva (só no `sem_capacete`): desenhe com `r` e `c`, ou descarte com `d`.
