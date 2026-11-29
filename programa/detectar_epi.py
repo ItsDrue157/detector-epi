@@ -369,11 +369,24 @@ class RegistroOcorrencias:
 # --------------------------------------------------------------------------- #
 # Detector
 # --------------------------------------------------------------------------- #
+def _caixas(resultado) -> list[tuple[np.ndarray, np.float32, int]]:
+    """(caixa, confiança, classe) de cada detecção do resultado do YOLO.
+
+    A confiança fica como np.float32 cru: o limiar por categoria é comparado nesse tipo."""
+    if resultado.boxes is None:
+        return []
+    caixas = resultado.boxes.xyxy.cpu().numpy()
+    confs = resultado.boxes.conf.cpu().numpy()
+    classes = resultado.boxes.cls.cpu().numpy().astype(int)
+    return [(c, cf, int(cl)) for c, cf, cl in zip(caixas, confs, classes)]
+
+
 class DetectorEPI:
     def __init__(self, caminho_modelo, perfil: dict, conf_categoria: dict | None = None,
                  conf: float = CONF, iou: float = IOU):
         from ultralytics import YOLO  # import aqui para o --help funcionar sem ultralytics
 
+        # guarda a classe do import tardio (o --help roda sem ultralytics); o modelo auxiliar é carregado depois
         self._YOLO = YOLO
         self.modelo = YOLO(str(caminho_modelo))
         self.conf, self.iou = conf, iou
@@ -434,14 +447,14 @@ class DetectorEPI:
             cat = self.mapa.get(classe)
             if conf < self.conf_categoria.get(cat, 0.0):
                 continue
-            d = Deteccao(caixa=caixa, conf=conf, categoria=cat or "outra", nome=str(self.nomes[classe]))
+            d = Deteccao(caixa=caixa, conf=float(conf), categoria=cat or "outra", nome=str(self.nomes[classe]))
             (uteis if cat else outras).append(d)
         return uteis, outras
 
     def _detectar_pessoas(self, frame) -> list[Deteccao]:
         if self._n_frame % self.pessoa_a_cada == 0:
             resultado = self._prever(self.modelo_pessoa, frame, self.classes_pessoa)
-            self._pessoas = [Deteccao(caixa=caixa, conf=conf, categoria="pessoa", nome="person")
+            self._pessoas = [Deteccao(caixa=caixa, conf=float(conf), categoria="pessoa", nome="person")
                              for caixa, conf, _ in _caixas(resultado)]
         self._n_frame += 1
         return self._pessoas
@@ -451,16 +464,6 @@ class DetectorEPI:
         if self.modelo_pessoa is not None:
             uteis += self._detectar_pessoas(frame)
         return uteis, outras
-
-
-def _caixas(resultado) -> list[tuple[np.ndarray, float, int]]:
-    """(caixa, confiança, classe) de cada detecção do resultado do YOLO."""
-    if resultado.boxes is None:
-        return []
-    caixas = resultado.boxes.xyxy.cpu().numpy()
-    confs = resultado.boxes.conf.cpu().numpy()
-    classes = resultado.boxes.cls.cpu().numpy().astype(int)
-    return [(c, float(cf), int(cl)) for c, cf, cl in zip(caixas, confs, classes)]
 
 
 class Contagem(NamedTuple):
@@ -540,6 +543,9 @@ class CapturaAoVivo:
         self.cap.release()
 
 
+# --------------------------------------------------------------------------- #
+# Execução (imagem e vídeo)
+# --------------------------------------------------------------------------- #
 JANELA = "Deteccao de EPI"
 TECLAS_SAIR = (ord("q"), 27)  # q ou ESC
 TECLA_PAUSA = ord("p")
@@ -570,7 +576,8 @@ def _eh_ao_vivo(fonte: str) -> bool:
     return fonte.isdigit() or fonte.lower().startswith(("rtsp://", "http://", "https://"))
 
 
-def _criar_gravador(cap, caminho: str | None):
+def _criar_gravador(cap, caminho: str | None) -> cv2.VideoWriter | None:
+    """Cria o gravador de vídeo com a taxa e o tamanho da fonte; None se não for para salvar."""
     if not caminho:
         return None
     fps_fonte = cap.get(cv2.CAP_PROP_FPS) or 0
@@ -656,6 +663,8 @@ def rodar_video(detector, args, exigir):
     cv2.destroyAllWindows()
 
 
+# --------------------------------------------------------------------------- #
+# Dispositivo e linha de comando
 # --------------------------------------------------------------------------- #
 def _rel(caminho) -> str:
     """Caminho para exibir: relativo a programa/ quando estiver dentro dela."""

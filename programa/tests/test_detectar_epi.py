@@ -184,6 +184,18 @@ def test_modelo_com_pessoa_dispensa_auxiliar(yolo_falso, tmp_path):
     uteis, _ = d.detectar(np.zeros((10, 10, 3), np.uint8))
     assert d.modelo_pessoa is None and [u.categoria for u in uteis] == ["capacete", "pessoa"]
 
+def test_limiar_por_categoria_compara_em_float32(yolo_falso, tmp_path):
+    class YOLOFloat32(FakeYOLO):
+        def __init__(self, caminho):
+            super().__init__(caminho)
+            self.names = {0: "helmet"}
+            # float32(0.7) < 0.7 é False, mas float(float32(0.7)) < 0.7 é True
+            self.saida = ([[140, 100, 160, 120]], np.array([0.7], dtype=np.float32), [0])
+    sys.modules["ultralytics"].YOLO = YOLOFloat32
+    d = criar_detector("epi.pt", perfil_teste(tmp_path), {"capacete": 0.7})
+    uteis, _ = d.detectar(np.zeros((300, 300, 3), np.uint8))
+    assert [u.categoria for u in uteis] == ["capacete"]
+
 IMAGEM_REAL = de.DADOS / "datasets" / "colete" / "images" / "val" / "aberto__20261128_182243__000030.jpg"
 HASH_REAL = "3e8061dfc62bfc7e5643ade3ce954592"
 CONTAGEM_REAL = (1, 1, 1, 0)
