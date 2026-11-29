@@ -358,7 +358,11 @@ def main():
                          "1 ou mais = lote fixo (ex.: 8)")
     ap.add_argument("--paciencia", type=int, default=25, help="para antes se não melhorar por N épocas")
     ap.add_argument("--dispositivo", default=None, help="'cpu' ou '0' (NVIDIA). Padrão: automático")
-    ap.add_argument("--workers", type=int, default=2, help="processos da CPU que preparam as fotos (cada um gasta ~1 GB de RAM). 0 = mínimo")
+    # Medido na RTX 5060: 0 workers = pico de 3,6 GB de RAM; 1 = 6,4 GB; 2 = 8,8 GB
+    # (o YOLO usa o dobro de workers na validação). Com 0 o treino ficou só ~7% mais lento.
+    ap.add_argument("--workers", type=int, default=0,
+                    help="processos extras que preparam as fotos. 0 (padrão) = menos RAM (~3,6 GB); "
+                         "cada worker soma ~1 GB no treino e ~2 GB na validação")
     ap.add_argument("--nome", default="epi", help="nome da pasta do treino em treinos/")
     ap.add_argument("--retomar", action="store_true", help="retoma o último treino com este --nome")
     ap.add_argument("--log-completo", action="store_true", help="mostra também o log original do YOLO")

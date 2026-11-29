@@ -184,6 +184,6 @@ copy modelos\epi_backup.pt modelos\epi.pt
 | Aparece `'modelos/yolo26n.pt' não encontrado` | Atualize o projeto (`git pull`). Sem ele o programa usa o `yolo26s.pt`, que é mais lento |
 | Muitos alarmes falsos | Aumente `CONF` (ex.: `0.5`) ou `FRAMES_CONFIRMACAO` (ex.: `15`) no topo do `detectar_epi.py` |
 | Erro de memória da placa no treino (`CUDA out of memory`) | Adicione `--batch 0.6` (ou um lote fixo, como `--batch 8`) ao comando do treino |
-| Treino enche a RAM e trava o PC | Adicione `--workers 0` ao comando do treino |
-| Erro de multiprocessing no treino (Windows) | Adicione `--workers 0` ao comando do treino |
+| Treino enche a RAM e trava o PC | O padrão já é `--workers 0` (~3,6 GB de pico). Feche o navegador; se ainda faltar, use `--batch 8` |
+| Quer o treino um pouco mais rápido e tem RAM sobrando | `--workers 1` (~6,4 GB) ou `--workers 2` (~8,8 GB) |
 | Treino diz que não acha `train/images` | Confira se a pasta `teste/` tem `train/images` e `valid/images` |
