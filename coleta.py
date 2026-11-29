@@ -1,11 +1,13 @@
 """
-Coleta do COLETE PADRÃO (verde-limão com faixas refletivas) para re-treinar o modelo.
+Coleta de EPI (colete padrão ou capacete) para re-treinar o modelo.
 
-    python coleta.py gravar    # 1. grava vídeos curtos por cenário (frente, costas, aberto...)
-                               #    (outra câmera: python coleta.py gravar 1)
-    python coleta.py revisar   # 2. passa pelos vídeos novos: o modelo sugere a caixa e você confere
+    python coleta.py gravar [colete|capacete] [camera]   # 1. grava vídeos curtos por cenário
+    python coleta.py revisar [colete|capacete]           # 2. o modelo sugere a caixa e você confere
 
-Só o colete é rotulado (nenhum outro EPI). Nenhuma foto entra no dataset sem você ver. Treino e validação são separados POR
+O EPI padrão é o colete (verde-limão com faixas refletivas). A câmera padrão é a 0
+(outra câmera: python coleta.py gravar capacete 1).
+
+Só o EPI escolhido é rotulado (nenhum outro). Nenhuma foto entra no dataset sem você ver. Treino e validação são separados POR
 VÍDEO (o 1º vídeo com fotos de cada cenário vai para o treino; os seguintes, para
 a validação até ela ter ~25%), então a validação nunca tem fotos quase iguais às de treino.
 
@@ -23,21 +25,39 @@ import numpy as np
 
 from detectar_epi import AMARELO, CINZA, VERDE, VERMELHO, abrir_captura, categoria_da_classe, texto_com_fundo
 
-VIDEOS = Path("coleta_colete/videos")    # vídeos gravados (fora do git)
-VISTAS = Path("coleta_colete/vistas.txt")  # fotos já revisadas (aceitas ou descartadas)
-DADOS = Path("dados_colete")             # dataset final, formato YOLO
 MODELO = "modelos/epi.pt"
 
-CENARIOS = [  # (nome, dica). O nome vira o começo do nome de cada vídeo.
-    ("frente", "de frente, parado e andando"),
-    ("costas", "de costas (o X refletivo)"),
-    ("lado", "de lado, os dois lados"),
-    ("aberto", "colete aberto, de frente"),
-    ("bracos", "bracos levantados ou cruzados"),
-    ("pouca_luz", "luz fraca ou contra a janela"),
-    ("sem_colete", "SEM colete (exemplo negativo)"),
-]
-NEGATIVO = "sem_colete"  # nunca recebe caixa de colete
+EPIS = {
+    "colete": {
+        "videos": Path("coleta_colete/videos"),     # vídeos gravados (fora do git)
+        "vistas": Path("coleta_colete/vistas.txt"),  # fotos já revisadas (aceitas ou descartadas)
+        "dados": Path("dados_colete"),              # dataset final, formato YOLO
+        "cenarios": [  # (nome, dica). O nome vira o começo do nome de cada vídeo.
+            ("frente", "de frente, parado e andando"),
+            ("costas", "de costas (o X refletivo)"),
+            ("lado", "de lado, os dois lados"),
+            ("aberto", "colete aberto, de frente"),
+            ("bracos", "bracos levantados ou cruzados"),
+            ("pouca_luz", "luz fraca ou contra a janela"),
+            ("sem_colete", "SEM colete (exemplo negativo)"),
+        ],
+        "negativo": "sem_colete",  # nunca recebe caixa
+    },
+    "capacete": {
+        "videos": Path("coleta_capacete/videos"),
+        "vistas": Path("coleta_capacete/vistas.txt"),
+        "dados": Path("dados_capacete"),
+        "cenarios": [
+            ("frente", "de frente, parado e andando"),
+            ("costas", "de costas (o mais importante)"),
+            ("lado", "de lado, os dois lados"),
+            ("cabeca_baixa", "olhando para baixo e para cima"),
+            ("pouca_luz", "luz fraca ou contra a janela"),
+            ("sem_capacete", "SEM capacete: cabelo ou bone (negativo)"),
+        ],
+        "negativo": "sem_capacete",
+    },
+}
 
 INTERVALO = 0.5        # segundos entre uma foto e outra do vídeo
 LIMIAR_REPETIDA = 6.0  # diferença média numa miniatura 32x32 abaixo disso = foto repetida
@@ -53,15 +73,30 @@ def cenario(video):
     return video.split("__")[0]
 
 
-def split_do_video(video):
+def ler_argumentos(argv):
+    """(etapa, epi, fonte) a partir dos argumentos (sem o nome do script).
+    O EPI e a câmera podem vir em qualquer ordem depois da etapa."""
+    etapa = argv[0] if argv else ""
+    epi, fonte = "colete", "0"
+    for arg in argv[1:]:
+        if arg in EPIS:
+            epi = arg
+        elif arg.isdigit() or any(c in arg for c in "/\\.:"):  # número da câmera, arquivo ou URL
+            fonte = arg
+        else:
+            sys.exit(f"EPI desconhecido: '{arg}'. Use: {' ou '.join(EPIS)}.\n\n{__doc__}")
+    return etapa, epi, fonte
+
+
+def split_do_video(video, dados):
     """Treino ou validação para um vídeo inteiro (nunca foto a foto).
     Vídeo já começado continua onde está. Senão: se o cenário ainda não tem fotos
     de treino, vai para o treino; depois, vai para a validação enquanto ela tiver
     menos de ~25% das fotos do cenário."""
     for split in ("train", "val"):
-        if any((DADOS / "images" / split).glob(f"{video}__*.jpg")):
+        if any((dados / "images" / split).glob(f"{video}__*.jpg")):
             return split
-    n = {s: len(list((DADOS / "images" / s).glob(f"{cenario(video)}__*.jpg"))) for s in ("train", "val")}
+    n = {s: len(list((dados / "images" / s).glob(f"{cenario(video)}__*.jpg"))) for s in ("train", "val")}
     return "val" if n["train"] and n["val"] * 3 < n["train"] else "train"
 
 
@@ -103,15 +138,17 @@ def escrever_yaml_treino(nomes):
 # --------------------------------------------------------------------------- #
 # 1. gravar
 # --------------------------------------------------------------------------- #
-def gravar(fonte):
-    VIDEOS.mkdir(parents=True, exist_ok=True)
+def gravar(epi, fonte):
+    cfg = EPIS[epi]
+    videos, cenarios = cfg["videos"], cfg["cenarios"]
+    videos.mkdir(parents=True, exist_ok=True)
     cap = abrir_captura(fonte)
     if not cap.isOpened():
         sys.exit(f"Não consegui abrir a fonte '{fonte}'.")
     fps = cap.get(cv2.CAP_PROP_FPS)
     fps = fps if 5 <= fps <= 60 else 20
     escolhido, gravador, inicio = 0, None, 0.0
-    print("\n1-7 escolhe o cenário | espaço começa/para | q sai")
+    print(f"\n1-{len(cenarios)} escolhe o cenário | espaço começa/para | q sai")
     print("Grave 20 a 40 s por vídeo, com a pessoa se mexendo. Faça 2 ou mais vídeos por cenário.\n")
     while True:
         ok, frame = cap.read()
@@ -121,20 +158,20 @@ def gravar(fonte):
             gravador.write(frame)
         tela = frame.copy()
         y = 30
-        for i, (nome, dica) in enumerate(CENARIOS):
-            n = len(list(VIDEOS.glob(f"{nome}__*.mp4")))
+        for i, (nome, dica) in enumerate(cenarios):
+            n = len(list(videos.glob(f"{nome}__*.mp4")))
             cor = VERDE if n >= 2 else AMARELO if n else CINZA
             marca = ">" if i == escolhido else " "
             y += texto_com_fundo(tela, f"{marca}{i + 1} {nome:<11} {n} video(s)  {dica}", (10, y), cor, escala=0.5)
         if gravador:
-            texto_com_fundo(tela, f"GRAVANDO {CENARIOS[escolhido][0]}  {time.time() - inicio:.0f}s  (espaco para)",
+            texto_com_fundo(tela, f"GRAVANDO {cenarios[escolhido][0]}  {time.time() - inicio:.0f}s  (espaco para)",
                             (10, tela.shape[0] - 15), VERMELHO, escala=0.6)
-        cv2.imshow("Gravar colete padrao", tela)
+        cv2.imshow(f"Gravar {epi}", tela)
 
         tecla = cv2.waitKey(1) & 0xFF
         if tecla in (ord("q"), 27):
             break
-        if not gravador and ord("1") <= tecla < ord("1") + len(CENARIOS):
+        if not gravador and ord("1") <= tecla < ord("1") + len(cenarios):
             escolhido = tecla - ord("1")
         if tecla == ord(" "):
             if gravador:
@@ -142,7 +179,7 @@ def gravar(fonte):
                 gravador = None
                 print(f"  vídeo salvo ({time.time() - inicio:.0f} s)")
             else:
-                arquivo = VIDEOS / f"{CENARIOS[escolhido][0]}__{datetime.now():%Y%m%d_%H%M%S}.mp4"
+                arquivo = videos / f"{cenarios[escolhido][0]}__{datetime.now():%Y%m%d_%H%M%S}.mp4"
                 h, w = frame.shape[:2]
                 gravador = cv2.VideoWriter(str(arquivo), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
                 inicio = time.time()
@@ -150,7 +187,7 @@ def gravar(fonte):
         gravador.release()
     cap.release()
     cv2.destroyAllWindows()
-    print("Próximo passo:  python coleta.py revisar")
+    print(f"Próximo passo:  python coleta.py revisar {epi}")
 
 
 # --------------------------------------------------------------------------- #
@@ -210,6 +247,8 @@ def sugerir(modelo, detector_pessoa, frame, cls_colete, cls_confundidas):
 
 
 def revisar():
+    cfg = EPIS["colete"]
+    VIDEOS, VISTAS, DADOS, NEGATIVO = cfg["videos"], cfg["vistas"], cfg["dados"], cfg["negativo"]
     videos = sorted(VIDEOS.glob("*.mp4")) if VIDEOS.is_dir() else []
     if not videos:
         sys.exit("Nenhum vídeo gravado. Rode antes:  python coleta.py gravar")
@@ -234,7 +273,7 @@ def revisar():
         if sair:
             break
         negativo = cenario(video.stem) == NEGATIVO
-        split = split_do_video(video.stem)
+        split = split_do_video(video.stem, DADOS)
         anterior = []  # caixas da última foto aceita deste vídeo
         for n, frame in fotos_do_video(video):
             nome = f"{video.stem}__{n:06d}"  # começa pelo cenário: sem_colete__... = exemplo negativo
@@ -297,9 +336,9 @@ def revisar():
 
 
 if __name__ == "__main__":
-    etapa = sys.argv[1] if len(sys.argv) > 1 else ""
+    etapa, epi, fonte = ler_argumentos(sys.argv[1:])
     if etapa == "gravar":
-        gravar(sys.argv[2] if len(sys.argv) > 2 else "0")
+        gravar(epi, fonte)
     elif etapa == "revisar":
         revisar()
     else:
