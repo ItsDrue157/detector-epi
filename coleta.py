@@ -65,6 +65,7 @@ CONF_COLETE = 0.02     # o modelo original acha o colete padrão com só 0.03-0.
 CONF_CAPACETE = 0.02   # o modelo atual quase não acha o capacete de costas
 DETECTOR_PESSOA = "modelos/yolo26s.pt"  # acha a pessoa para o recorte ampliado
 CONF_PESSOA = 0.30
+CONF_OPCIONAL = 0.25   # o EPI opcional não é conferido na revisão: só sugere caixa confiante
 # O modelo confunde o colete de costas com estes uniformes (amarelo com refletivo).
 CONFUNDIDAS = ("C_eletrica", "Operacional")
 CONF_CONFUNDIDAS = 0.25
@@ -249,25 +250,32 @@ def pode_aceitar(caixas, epi, negativo):
     return negativo or bool(caixas[epi])
 
 
-def achar(modelo, imagem, cls_alvo, conf, cls_confundidas=(), dx=0, dy=0):
-    """[(x1, y1, x2, y2, conf)] das caixas da classe alvo numa imagem; dx/dy levam o recorte de volta à foto.
-    As classes confundidas só entram com conf >= CONF_CONFUNDIDAS."""
-    r = modelo.predict(imagem, conf=conf, verbose=False)[0]
+def filtrar(r, cls_alvo, conf, cls_confundidas=(), dx=0, dy=0):
+    """[(x1, y1, x2, y2, conf)] das caixas da classe alvo num resultado do modelo; dx/dy levam o recorte de volta à foto.
+    Só entram caixas com conf >= conf; as classes confundidas, só com conf >= CONF_CONFUNDIDAS."""
     return [(x1 + dx, y1 + dy, x2 + dx, y2 + dy, cf)
             for (x1, y1, x2, y2), cl, cf in zip(r.boxes.xyxy.tolist(), r.boxes.cls.int().tolist(), r.boxes.conf.tolist())
-            if cl in cls_alvo or (cl in cls_confundidas and cf >= CONF_CONFUNDIDAS)]
+            if (cl in cls_alvo and cf >= conf) or (cl in cls_confundidas and cf >= max(conf, CONF_CONFUNDIDAS))]
 
 
-def sugerir(modelo, detector_pessoa, frame, ids, cls_confundidas):
+def achar(modelo, imagem, cls_alvo, conf, cls_confundidas=(), dx=0, dy=0):
+    """Roda o modelo na imagem e devolve filtrar() do resultado."""
+    return filtrar(modelo.predict(imagem, conf=conf, verbose=False)[0], cls_alvo, conf, cls_confundidas, dx, dy)
+
+
+def sugerir(modelo, detector_pessoa, frame, ids, cls_confundidas, confs=None):
     """Caixas sugeridas por categoria: {"capacete": [(x1, y1, x2, y2)], "colete": [...]}.
-    Roda o modelo na foto inteira e também num recorte ampliado de cada pessoa: de longe
-    ou de lado, o EPI fica pequeno demais e o modelo só o acha no recorte."""
+    Roda o modelo na foto inteira (uma vez) e também num recorte ampliado de cada pessoa: de longe
+    ou de lado, o EPI fica pequeno demais e o modelo só o acha no recorte.
+    confs: confiança mínima de cada categoria (padrão: CONF_CAPACETE e CONF_COLETE)."""
+    confs = confs or {"capacete": CONF_CAPACETE, "colete": CONF_COLETE}
     h, w = frame.shape[:2]
     pessoas = detector_pessoa.predict(frame, conf=CONF_PESSOA, classes=[0], verbose=False)[0].boxes.xyxy.tolist()
+    inteira = modelo.predict(frame, conf=min(confs.values()), verbose=False)[0]
     resultado = {}
-    for cat, conf in (("capacete", CONF_CAPACETE), ("colete", CONF_COLETE)):
+    for cat, conf in confs.items():
         confundidas = cls_confundidas if cat == "colete" else ()  # as confundidas são só de colete
-        candidatas = achar(modelo, frame, ids[cat], conf, confundidas)
+        candidatas = filtrar(inteira, ids[cat], conf, confundidas)
         for pessoa in pessoas:
             a, b, c, d = recorte(pessoa, cat, w, h)
             candidatas += achar(modelo, frame[b:d, a:c], ids[cat], conf, confundidas, a, b)
@@ -292,6 +300,9 @@ def revisar(epi):
     from ultralytics import YOLO
     modelo = YOLO(MODELO)
     ids = {cat: [i for i, n in modelo.names.items() if categoria_da_classe(n) == cat] for cat in ("capacete", "colete")}
+    for cat, lista in ids.items():
+        if not lista:
+            sys.exit(f"O modelo {MODELO} não tem classe de {cat}. Use um modelo treinado com capacete e colete.")
     cls = {cat: lista[0] for cat, lista in ids.items()}  # classe gravada no rótulo de cada categoria
     cls_confundidas = [i for i, n in modelo.names.items() if n in CONFUNDIDAS]
     detector_pessoa = YOLO(DETECTOR_PESSOA)
@@ -303,6 +314,7 @@ def revisar(epi):
     outro = "colete" if epi == "capacete" else "capacete"  # o EPI opcional deste modo
     ajuda = f"ENTER=aceitar  r=redesenhar  x=apagar {outro}  d=descartar  q=sair"
     cores = {"capacete": AZUL, "colete": VERDE}
+    confs = {epi: CONF_CAPACETE if epi == "capacete" else CONF_COLETE, outro: CONF_OPCIONAL}
     print(f"\n{ajuda}")
     print("Caixa boa = justa no EPI (colete: do ombro até a barra; capacete: só o capacete, sem o rosto).")
     print("Capacete em azul, colete em verde. O EPI do modo é obrigatório; o outro é opcional.\n")
@@ -320,7 +332,7 @@ def revisar(epi):
                 continue
             h, w = frame.shape[:2]
             escala = min(1.0, 1280 / w, 720 / h)
-            caixas = sugerir(modelo, detector_pessoa, frame, ids, cls_confundidas)
+            caixas = sugerir(modelo, detector_pessoa, frame, ids, cls_confundidas, confs)
             da_anterior = False
             if negativo:
                 caixas[epi] = []  # no negativo o EPI do modo nunca recebe caixa
@@ -335,7 +347,7 @@ def revisar(epi):
                         cv2.rectangle(tela, (int(x1 * escala), int(y1 * escala)), (int(x2 * escala), int(y2 * escala)), cor, 3)
                 topo = f"{video.stem} [{split}]"
                 if negativo:
-                    topo += f"  SEM {epi.upper()}: aceite sem caixa de {epi}"
+                    topo += f"  SEM {epi.upper()}: aceite sem caixa de {epi} ({epi} fora da imagem)"
                 if aviso:
                     topo += "  " + aviso
                     aviso = ""

@@ -139,8 +139,8 @@ python coleta.py revisar capacete     # 2. confere foto por foto e salva no dado
 
 Outra câmera: `python coleta.py gravar capacete 1`.
 - Cenários: `frente`, `costas`, `lado`, `cabeca_baixa`, `pouca_luz` e `sem_capacete`. **`costas` é o mais importante**, porque é onde o modelo atual mais erra.
-- `sem_capacete` é a pessoa com cabelo ou boné, **sem capacete**. Ensina o modelo a não ver capacete onde não tem.
-- Na revisão, a caixa do capacete é **azul** e a do colete é **verde**. Amarela = repetida da foto anterior. Toda foto salva leva as duas caixas (menos a do EPI do modo no cenário negativo, `sem_capacete`, que nunca recebe caixa).
+- `sem_capacete` é a pessoa com cabelo ou boné, **sem capacete**. Ensina o modelo a não ver capacete onde não tem. **O capacete tem que estar fora da imagem** (nem na mão, nem em cima da cama ou da mesa): nesse cenário qualquer capacete vira fundo, e o modelo aprenderia "capacete = fundo".
+- Na revisão, a caixa do capacete é **azul** e a do colete é **verde**. Amarela = repetida da foto anterior. O EPI do modo aparece mesmo com baixa confiança; o outro só aparece se o modelo estiver confiante (`r` desenha na mão). Toda foto salva leva as duas caixas (menos a do EPI do modo no cenário negativo, `sem_capacete`, que nunca recebe caixa).
 - Caixa boa = justa no capacete, sem pegar o rosto.
 - `ENTER` aceita, `r` e depois `c` (capacete) ou `v` (colete) redesenha só aquela caixa, `x` apaga as caixas do outro EPI (o opcional), `d` descarta, `q` sai.
 - Sem caixa de capacete, o `ENTER` não salva (só no `sem_capacete`): desenhe com `r` e `c`, ou descarte com `d`.
