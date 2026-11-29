@@ -300,7 +300,8 @@ def revisar(epi):
         (DADOS / "labels" / split).mkdir(parents=True, exist_ok=True)
 
     janela = f"Revisar {epi}"
-    ajuda = "ENTER=aceitar  r=redesenhar  d=descartar  q=sair"
+    outro = "colete" if epi == "capacete" else "capacete"  # o EPI opcional deste modo
+    ajuda = f"ENTER=aceitar  r=redesenhar  x=apagar {outro}  d=descartar  q=sair"
     cores = {"capacete": AZUL, "colete": VERDE}
     print(f"\n{ajuda}")
     print("Caixa boa = justa no EPI (colete: do ombro até a barra; capacete: só o capacete, sem o rosto).")
@@ -325,6 +326,7 @@ def revisar(epi):
                 caixas[epi] = []  # no negativo o EPI do modo nunca recebe caixa
             elif not caixas[epi] and anterior:  # nada achado: sugere a caixa da foto anterior
                 caixas[epi], da_anterior = anterior, True
+            aviso = ""
             while True:
                 tela = cv2.resize(frame, None, fx=escala, fy=escala)
                 for cat in ("capacete", "colete"):
@@ -334,6 +336,9 @@ def revisar(epi):
                 topo = f"{video.stem} [{split}]"
                 if negativo:
                     topo += f"  SEM {epi.upper()}: aceite sem caixa de {epi}"
+                if aviso:
+                    topo += "  " + aviso
+                    aviso = ""
                 if da_anterior:
                     topo += "  AMARELA = caixa da foto anterior: confira"
                 elif not pode_aceitar(caixas, epi, negativo):
@@ -349,7 +354,9 @@ def revisar(epi):
                     cv2.imshow(janela, pergunta)
                     escolha = cv2.waitKey(0) & 0xFF
                     cat = {ord("c"): "capacete", ord("v"): "colete"}.get(escolha)
-                    if cat is None or (negativo and cat == epi):  # no negativo o EPI do modo não aceita caixa
+                    if negativo and cat == epi:  # no negativo o EPI do modo não aceita caixa
+                        aviso = f"SEM {epi.upper()}: nao desenhe {epi}"
+                    if cat is None or (negativo and cat == epi):
                         continue
                     desenhadas = cv2.selectROIs(janela, cv2.resize(frame, None, fx=escala, fy=escala), showCrosshair=False)
                     if len(desenhadas):  # ESC sem desenhar nada mantém a sugestão
@@ -357,6 +364,8 @@ def revisar(epi):
                                        for x, y, bw, bh in desenhadas]
                         if cat == epi:
                             da_anterior = False
+                elif tecla == ord("x"):  # apaga as caixas do EPI opcional (sugestão errada)
+                    caixas[outro] = []
                 elif tecla in (13, 10, ord(" ")) and pode_aceitar(caixas, epi, negativo):
                     cv2.imwrite(str(DADOS / "images" / split / f"{nome}.jpg"), frame)
                     (DADOS / "labels" / split / f"{nome}.txt").write_text(
