@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import coleta
+from detectar_epi import DADOS
 
 def test_ler_argumentos_padrao():
     assert coleta.ler_argumentos(["gravar"]) == ("gravar", "colete", "0")
@@ -21,11 +22,11 @@ def test_ler_argumentos_epi_invalido():
     with pytest.raises(SystemExit):
         coleta.ler_argumentos(["gravar", "luva"])
 
-def test_pastas_do_colete_nao_mudaram():
+def test_pastas_do_colete():
     c = coleta.EPIS["colete"]
-    assert c["videos"] == Path("coleta_colete/videos")
-    assert c["vistas"] == Path("coleta_colete/vistas.txt")
-    assert c["dados"] == Path("dados_colete")
+    assert c["videos"] == DADOS / "coleta" / "colete" / "videos"
+    assert c["vistas"] == DADOS / "coleta" / "colete" / "vistas.txt"
+    assert c["dados"] == DADOS / "datasets" / "colete"
     assert c["negativo"] == "sem_colete"
     assert [n for n, _ in c["cenarios"]] == ["frente", "costas", "lado", "aberto", "bracos", "pouca_luz", "sem_colete"]
 
@@ -33,7 +34,7 @@ def test_cenarios_do_capacete():
     c = coleta.EPIS["capacete"]
     assert [n for n, _ in c["cenarios"]] == ["frente", "costas", "lado", "cabeca_baixa", "pouca_luz", "sem_capacete"]
     assert c["negativo"] == "sem_capacete"
-    assert c["dados"] == Path("dados_capacete")
+    assert c["dados"] == DADOS / "datasets" / "capacete"
 
 def test_split_do_video(tmp_path):
     for s in ("train", "val"):
@@ -76,28 +77,29 @@ def test_pode_aceitar():
     assert coleta.pode_aceitar(so_colete, "capacete", True)
 
 
-def test_yaml_inclui_capacete(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    for p in ("dados_bone", "dados_capacete"):
+def test_yaml_inclui_capacete(tmp_path):
+    # as pastas são procuradas ao lado do yaml, não no diretório atual
+    for p in ("bone", "capacete"):
         for s in ("train", "val"):
             (tmp_path / p / "images" / s).mkdir(parents=True)
             (tmp_path / p / "images" / s / "x.jpg").touch()
     coleta.escrever_yaml_treino({0: "Capacete", 1: "colete"}, tmp_path / "y.yaml")
     texto = (tmp_path / "y.yaml").read_text(encoding="utf-8")
-    assert "  - dados_capacete/images/train" in texto and "  - dados_capacete/images/val" in texto
-    assert "dados_colete" not in texto
-    assert texto.index("dados_bone") < texto.index("dados_capacete")
+    assert "  - capacete/images/train" in texto and "  - capacete/images/val" in texto
+    assert "colete/images" not in texto
+    assert texto.index("bone/images") < texto.index("capacete/images")
+    assert "  - original/train/images" in texto
 
 
 def test_yaml_pula_pasta_sem_fotos(tmp_path, monkeypatch):
     # 1 vídeo por cenário = val vazia; o git não guarda pasta vazia e o YOLO
     # recusa caminho que não existe, então a pasta não pode entrar no yaml.
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "dados_capacete" / "images" / "train").mkdir(parents=True)
-    (tmp_path / "dados_capacete" / "images" / "train" / "x.jpg").touch()
-    (tmp_path / "dados_capacete" / "images" / "val").mkdir()  # existe, mas vazia
+    monkeypatch.chdir(tmp_path.parent)  # de outra pasta: o yaml acha as fotos pelo próprio caminho
+    (tmp_path / "capacete" / "images" / "train").mkdir(parents=True)
+    (tmp_path / "capacete" / "images" / "train" / "x.jpg").touch()
+    (tmp_path / "capacete" / "images" / "val").mkdir()  # existe, mas vazia
     coleta.escrever_yaml_treino({0: "Capacete", 1: "colete"}, tmp_path / "y.yaml")
     texto = (tmp_path / "y.yaml").read_text(encoding="utf-8")
-    assert "  - dados_capacete/images/train" in texto
-    assert "dados_capacete/images/val" not in texto
-    assert "  - teste/valid/images" in texto
+    assert "  - capacete/images/train" in texto
+    assert "capacete/images/val" not in texto
+    assert "  - original/valid/images" in texto

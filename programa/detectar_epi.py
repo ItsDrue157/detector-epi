@@ -18,7 +18,7 @@ nas constantes da seção "Configuração", logo abaixo dos imports.
 Teclas na janela:
     q ou ESC  -> sair
     p         -> pausar / continuar
-    s         -> salvar um print da tela em ocorrencias/
+    s         -> salvar um print da tela em programa/ocorrencias/
 """
 
 from __future__ import annotations
@@ -38,25 +38,36 @@ import cv2
 import numpy as np
 
 # --------------------------------------------------------------------------- #
+# Caminhos (absolutos: os scripts funcionam de qualquer pasta)
+# --------------------------------------------------------------------------- #
+PROGRAMA = Path(__file__).resolve().parent
+DADOS = PROGRAMA.parent / "dados"
+MODELO_EPI = PROGRAMA / "modelos" / "yolo26s_epi.pt"
+MODELO_EPI_BACKUP = PROGRAMA / "modelos" / "yolo26s_epi_backup.pt"
+YOLO26N = PROGRAMA / "modelos" / "yolo26n.pt"
+YOLO26S = PROGRAMA / "modelos" / "yolo26s.pt"
+PASTA_OCORRENCIAS = PROGRAMA / "ocorrencias"
+DATASETS = DADOS / "datasets"
+TREINOS = DADOS / "treinos"
+COLETA = DADOS / "coleta"
+YAML_TREINO = DATASETS / "dados_treino.yaml"
+
+# --------------------------------------------------------------------------- #
 # Configuração
 # --------------------------------------------------------------------------- #
-MODELO_EPI = "modelos/epi.pt"
 CONF = 0.40                 # confiança mínima geral (0-1)
 CONF_CAPACETE = None        # confiança mínima só do capacete (ex.: 0.7 se boné virar capacete)
 CONF_COLETE = None          # confiança mínima só do colete (ex.: 0.6 se camisa colorida virar colete)
 IOU = 0.50                  # IoU do NMS
 LARGURA, ALTURA = 1280, 720  # resolução pedida à webcam
-PASTA_OCORRENCIAS = "ocorrencias"
 INTERVALO_ALERTA = 5.0      # segundos mínimos entre dois alertas salvos
 FRAMES_CONFIRMACAO = 8      # nº de frames seguidos com infração antes de alertar
 
-# Perfis de hardware.
-#   cpu: PC sem placa de vídeo (apresentação). Imagem 480 (mAP50 igual ao 640 no teste),
-#        detector de pessoa nano rodando a cada 3 frames (pessoas mudam pouco entre frames).
-#   gpu: NVIDIA RTX série 40 ou 50. Imagem 640, detector de pessoa "s" em todo frame.
+# Perfis de hardware. cpu: imagem 480 (mAP50 igual ao 640), pessoa (nano) a cada 3 frames.
+# gpu (RTX série 40 ou 50): imagem 640, pessoa ("s") em todo frame.
 PERFIS = {
-    "cpu": {"dispositivo": "cpu", "imgsz": 480, "modelo_pessoa": "modelos/yolo26n.pt", "pessoa_a_cada": 3},
-    "gpu": {"dispositivo": "0", "imgsz": 640, "modelo_pessoa": "modelos/yolo26s.pt", "pessoa_a_cada": 1},
+    "cpu": {"dispositivo": "cpu", "nome": "CPU", "imgsz": 480, "modelo_pessoa": YOLO26N, "pessoa_a_cada": 3},
+    "gpu": {"dispositivo": "0", "imgsz": 640, "modelo_pessoa": YOLO26S, "pessoa_a_cada": 1},
 }
 
 # --------------------------------------------------------------------------- #
@@ -76,10 +87,8 @@ EXT_IMAGEM = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 # --------------------------------------------------------------------------- #
 # Mapeamento das classes do modelo para categorias
 # --------------------------------------------------------------------------- #
-# Datasets de EPI usam nomes diferentes ("helmet", "Hardhat", "hard_hat",
-# "NO-Hardhat", "no_helmet", "helmet_off", "Safety Vest", "no_vest"...).
-# Em vez de fixar IDs, as classes são reconhecidas pelo nome, então o script
-# funciona com o modelo treinado aqui ou com outros modelos de EPI.
+# As classes são reconhecidas pelo nome ("helmet", "NO-Hardhat", "Safety Vest"...),
+# não pelo ID, então o script funciona com outros modelos de EPI.
 PALAVRAS_CAPACETE = ("helmet", "hardhat", "hard_hat", "capacete")
 PALAVRAS_COLETE = ("vest", "jacket", "colete")
 PALAVRAS_PESSOA = ("person", "worker", "pessoa", "trabalhador")
@@ -102,6 +111,11 @@ def categoria_da_classe(nome: str) -> str | None:
     return None
 
 
+def ids_da_categoria(names: dict, cat: str) -> list[int]:
+    """IDs das classes do modelo que caem na categoria (ex.: "capacete")."""
+    return [i for i, n in names.items() if categoria_da_classe(n) == cat]
+
+
 # --------------------------------------------------------------------------- #
 # Estruturas
 # --------------------------------------------------------------------------- #
@@ -121,7 +135,6 @@ class Deteccao:
 @dataclass
 class StatusPessoa:
     caixa: np.ndarray
-    conf: float
     capacete: bool = False
     colete: bool = False
     viu_sem_capacete: bool = False
@@ -162,7 +175,7 @@ def avaliar_pessoas(deteccoes: list[Deteccao]) -> tuple[list[StatusPessoa], list
         cabeca = (x1 - mx, y1 - 0.15 * h, x2 + mx, y1 + 0.40 * h)
         tronco = (x1 - mx, y1 + 0.10 * h, x2 + mx, y1 + 0.85 * h)
 
-        s = StatusPessoa(caixa=p.caixa, conf=p.conf)
+        s = StatusPessoa(caixa=p.caixa)
         melhor = {"capacete": 0.0, "sem_capacete": 0.0, "colete": 0.0, "sem_colete": 0.0}
         for i, e in enumerate(epis):
             regiao = cabeca if e.categoria in ("capacete", "sem_capacete") else tronco
@@ -298,7 +311,7 @@ class DetectorEPI:
                  pessoa_a_cada=1):
         from ultralytics import YOLO  # import aqui para o --help funcionar sem ultralytics
 
-        self.modelo = YOLO(caminho_modelo)
+        self.modelo = YOLO(str(caminho_modelo))
         self.conf, self.iou, self.imgsz = conf, iou, imgsz
         # confiança mínima própria por categoria (ex.: capacete mais rígido para não aceitar boné)
         self.conf_categoria = {k: v for k, v in (conf_categoria or {}).items() if v is not None}
@@ -322,12 +335,12 @@ class DetectorEPI:
         self.pessoa_a_cada = max(1, pessoa_a_cada)
         self._n_frame, self._pessoas = 0, []
         if not self.tem_pessoa and modelo_pessoa and Path(modelo_pessoa).exists():
-            m = YOLO(modelo_pessoa)
-            self.classes_pessoa = [i for i, n in m.names.items() if categoria_da_classe(n) == "pessoa"]
+            m = YOLO(str(modelo_pessoa))
+            self.classes_pessoa = ids_da_categoria(m.names, "pessoa")
             if self.classes_pessoa:
                 self.modelo_pessoa = m
                 self.tem_pessoa = True
-                print(f"\nPessoas detectadas pelo modelo auxiliar '{modelo_pessoa}'.")
+                print(f"\nPessoas detectadas pelo modelo auxiliar '{_rel(modelo_pessoa)}'.")
 
         if not self.tem_pessoa:
             print("\n[AVISO] Nenhum modelo detecta 'pessoa'. Serão contadas apenas as"
@@ -342,9 +355,10 @@ class DetectorEPI:
                                 device=self.dispositivo, classes=self.classes_usadas,
                                 verbose=False)[0]
         uteis, outras = [], []
-        caixas = r.boxes.xyxy.cpu().numpy() if r.boxes is not None else []
-        confs = r.boxes.conf.cpu().numpy() if r.boxes is not None else []
-        classes = r.boxes.cls.cpu().numpy().astype(int) if r.boxes is not None else []
+        caixas = confs = classes = []
+        if r.boxes is not None:
+            caixas, confs = r.boxes.xyxy.cpu().numpy(), r.boxes.conf.cpu().numpy()
+            classes = r.boxes.cls.cpu().numpy().astype(int)
         for c, cf, cl in zip(caixas, confs, classes):
             cat = self.mapa.get(cl)
             if cf < self.conf_categoria.get(cat, 0.0):
@@ -372,14 +386,12 @@ def processar_frame(detector, frame, exigir):
     itens_positivos = [d for d in uteis if d.categoria in ("capacete", "colete")]
     desenhar(frame, status, orfas, itens_positivos + outras, exigir)
 
-    infratores = [s for s in status if s.faltando(exigir)]
-    sem_cap = sum("capacete" in s.faltando(exigir) for s in status)
-    sem_col = sum("colete" in s.faltando(exigir) for s in status)
-    sem_cap += sum(o.categoria == "sem_capacete" and "capacete" in exigir for o in orfas)
-    sem_col += sum(o.categoria == "sem_colete" and "colete" in exigir for o in orfas)
-    n_infr = len(infratores) + sum(
-        (o.categoria == "sem_capacete" and "capacete" in exigir)
-        or (o.categoria == "sem_colete" and "colete" in exigir) for o in orfas)
+    faltas = [s.faltando(exigir) for s in status]
+    # órfãs só contam se o EPI é exigido ("sem_capacete" -> "capacete")
+    orfas = [o.categoria for o in orfas if o.categoria.removeprefix("sem_") in exigir]
+    sem_cap = sum("capacete" in f for f in faltas) + orfas.count("sem_capacete")
+    sem_col = sum("colete" in f for f in faltas) + orfas.count("sem_colete")
+    n_infr = sum(bool(f) for f in faltas) + len(orfas)
     return len(status), n_infr, sem_cap, sem_col
 
 
@@ -470,7 +482,7 @@ def rodar_video(detector, args, exigir):
     if args.fonte.isdigit() or args.fonte.lower().startswith(("rtsp://", "http://", "https://")):
         cap = CapturaAoVivo(cap)
 
-    registro = RegistroOcorrencias(Path(PASTA_OCORRENCIAS), INTERVALO_ALERTA, som=not args.sem_som)
+    registro = RegistroOcorrencias(PASTA_OCORRENCIAS, INTERVALO_ALERTA, som=not args.sem_som)
     janela = "Deteccao de EPI"
     cv2.namedWindow(janela, cv2.WINDOW_NORMAL)
 
@@ -526,18 +538,32 @@ def rodar_video(detector, args, exigir):
 
 
 # --------------------------------------------------------------------------- #
-def escolher_perfil(gpu: bool) -> dict:
-    """Perfil cpu por padrão; com --gpu, usa a NVIDIA se ela existir (feito para RTX série 40 ou 50)."""
-    if not gpu:
-        return PERFIS["cpu"]
-    import torch
-    if not torch.cuda.is_available():
-        print("[AVISO] --gpu pedido, mas nenhuma placa NVIDIA (CUDA) foi encontrada. Rodando na CPU.\n"
-              "        Confira se instalou com:  pip install -r requirements-gpu.txt")
-        return PERFIS["cpu"]
-    if torch.cuda.get_device_capability(0) < (8, 9):  # 8.9 = RTX série 40 (Ada)
-        print(f"[AVISO] {torch.cuda.get_device_name(0)} é anterior à RTX série 40, que é o mínimo testado.")
-    return PERFIS["gpu"]
+def _rel(caminho) -> str:
+    """Caminho para exibir: relativo a programa/ quando estiver dentro dela."""
+    p = Path(caminho)
+    return p.relative_to(PROGRAMA).as_posix() if p.is_relative_to(PROGRAMA) else str(p)
+
+
+def escolher_dispositivo(gpu: bool, aviso_sem_gpu: str, cor=str) -> dict:
+    """Perfil "gpu" se pedido e houver NVIDIA (CUDA; feito para RTX série 40 ou 50), senão "cpu".
+    Sem GPU, imprime aviso_sem_gpu (pintado por cor) seguido do comando que instala a versão GPU.
+    O perfil traz "dispositivo", "nome" (para exibir), "imgsz", "modelo_pessoa" e "pessoa_a_cada"."""
+    perfil = dict(PERFIS["cpu"])
+    if gpu:
+        import torch
+        if torch.cuda.is_available():
+            nome = torch.cuda.get_device_name(0)
+            if torch.cuda.get_device_capability(0) < (8, 9):  # 8.9 = RTX série 40 (Ada)
+                print(f"[AVISO] {nome} é anterior à RTX série 40, que é o mínimo testado.")
+            perfil = dict(PERFIS["gpu"], nome=f"{nome} (NVIDIA/CUDA)")
+        else:
+            print(cor(aviso_sem_gpu + "pip install -r requirements-gpu.txt"))
+    reserva = PERFIS["gpu"]["modelo_pessoa"]
+    if not Path(perfil["modelo_pessoa"]).exists() and reserva.exists():
+        print(f"[AVISO] '{_rel(perfil['modelo_pessoa'])}' não encontrado, usando '{_rel(reserva)}' "
+              "para pessoas (mais lento).")
+        perfil["modelo_pessoa"] = reserva
+    return perfil
 
 
 def main():
@@ -551,19 +577,15 @@ def main():
     ap.add_argument("--sem-som", action="store_true", help="desliga o bipe dos alertas")
     args = ap.parse_args()
 
-    if not Path(MODELO_EPI).exists():
-        sys.exit(f"Modelo '{MODELO_EPI}' não encontrado. Treine primeiro com:  python treinar.py")
+    if not MODELO_EPI.exists():
+        sys.exit(f"Modelo '{_rel(MODELO_EPI)}' não encontrado. Treine primeiro com:  python treinar.py")
 
-    perfil = escolher_perfil(args.gpu)
-    modelo_pessoa = perfil["modelo_pessoa"]
-    reserva = PERFIS["gpu"]["modelo_pessoa"]
-    if not Path(modelo_pessoa).exists() and Path(reserva).exists():
-        print(f"[AVISO] '{modelo_pessoa}' não encontrado, usando '{reserva}' para pessoas (mais lento).")
-        modelo_pessoa = reserva
+    perfil = escolher_dispositivo(args.gpu, "[AVISO] --gpu pedido, mas nenhuma placa NVIDIA (CUDA) foi encontrada. "
+                                            "Rodando na CPU.\n        Confira se instalou com:  ")
     print(f"Rodando na {'GPU' if perfil['dispositivo'] != 'cpu' else 'CPU'} · imagem {perfil['imgsz']} · "
-          f"pessoas: {modelo_pessoa} a cada {perfil['pessoa_a_cada']} frame(s)")
+          f"pessoas: {_rel(perfil['modelo_pessoa'])} a cada {perfil['pessoa_a_cada']} frame(s)")
 
-    detector = DetectorEPI(MODELO_EPI, CONF, IOU, perfil["imgsz"], perfil["dispositivo"], modelo_pessoa,
+    detector = DetectorEPI(MODELO_EPI, CONF, IOU, perfil["imgsz"], perfil["dispositivo"], perfil["modelo_pessoa"],
                            {"capacete": CONF_CAPACETE, "colete": CONF_COLETE}, perfil["pessoa_a_cada"])
     exigir = set(args.exigir)
 

@@ -7,12 +7,14 @@ Coleta de EPI (colete padrão ou capacete) para re-treinar o modelo.
 O EPI padrão é o colete (verde-limão com faixas refletivas). A câmera padrão é a 0
 (outra câmera: python coleta.py gravar capacete 1).
 
-Cada foto salva leva as caixas do capacete e do colete. Nenhuma foto entra no dataset sem você ver. Treino e validação são separados POR
-VÍDEO (o 1º vídeo com fotos de cada cenário vai para o treino; os seguintes, para
-a validação até ela ter ~25%), então a validação nunca tem fotos quase iguais às de treino.
+Os vídeos ficam em dados/coleta/<epi>/videos e as fotos aceitas em dados/datasets/<epi>/.
+Cada foto salva leva as caixas do capacete e do colete. Nenhuma foto entra no dataset
+sem você ver. Treino e validação são separados POR VÍDEO (o 1º vídeo com fotos de cada
+cenário vai para o treino; os seguintes, para a validação até ela ter ~25%), então a
+validação nunca tem fotos quase iguais às de treino.
 
-Depois:
-    python treinar.py --dados dados_treino.yaml --modelo-base modelos/epi.pt --epocas 50
+Depois (usa dados/datasets/dados_treino.yaml e modelos/yolo26s_epi.pt por padrão):
+    python treinar.py --epocas 50
 """
 
 import sys
@@ -23,15 +25,14 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from detectar_epi import AMARELO, AZUL, CINZA, VERDE, VERMELHO, abrir_captura, categoria_da_classe, texto_com_fundo
-
-MODELO = "modelos/epi.pt"
+from detectar_epi import (AMARELO, AZUL, CINZA, COLETA, DATASETS, MODELO_EPI, VERDE, VERMELHO, YAML_TREINO,
+                          YOLO26S, abrir_captura, ids_da_categoria, texto_com_fundo)
 
 EPIS = {
     "colete": {
-        "videos": Path("coleta_colete/videos"),     # vídeos gravados (fora do git)
-        "vistas": Path("coleta_colete/vistas.txt"),  # fotos já revisadas (aceitas ou descartadas)
-        "dados": Path("dados_colete"),              # dataset final, formato YOLO
+        "videos": COLETA / "colete" / "videos",       # vídeos gravados (fora do git)
+        "vistas": COLETA / "colete" / "vistas.txt",   # fotos já revisadas (aceitas ou descartadas)
+        "dados": DATASETS / "colete",                 # dataset final, formato YOLO
         "cenarios": [  # (nome, dica). O nome vira o começo do nome de cada vídeo.
             ("frente", "de frente, parado e andando"),
             ("costas", "de costas (o X refletivo)"),
@@ -44,9 +45,9 @@ EPIS = {
         "negativo": "sem_colete",  # nunca recebe caixa
     },
     "capacete": {
-        "videos": Path("coleta_capacete/videos"),
-        "vistas": Path("coleta_capacete/vistas.txt"),
-        "dados": Path("dados_capacete"),
+        "videos": COLETA / "capacete" / "videos",
+        "vistas": COLETA / "capacete" / "vistas.txt",
+        "dados": DATASETS / "capacete",
         "cenarios": [
             ("frente", "de frente, parado e andando"),
             ("costas", "de costas (o mais importante)"),
@@ -63,7 +64,7 @@ INTERVALO = 0.5        # segundos entre uma foto e outra do vídeo
 LIMIAR_REPETIDA = 6.0  # diferença média numa miniatura 32x32 abaixo disso = foto repetida
 CONF_COLETE = 0.02     # o modelo original acha o colete padrão com só 0.03-0.10
 CONF_CAPACETE = 0.02   # o modelo atual quase não acha o capacete de costas
-DETECTOR_PESSOA = "modelos/yolo26s.pt"  # acha a pessoa para o recorte ampliado
+DETECTOR_PESSOA = YOLO26S  # acha a pessoa para o recorte ampliado
 CONF_PESSOA = 0.30
 CONF_OPCIONAL = 0.25   # o EPI opcional não é conferido na revisão: só sugere caixa confiante
 # O modelo confunde o colete de costas com estes uniformes (amarelo com refletivo).
@@ -126,19 +127,21 @@ def juntar_caixas(caixas):
     return caixas
 
 
-def escrever_yaml_treino(nomes, destino=Path("dados_treino.yaml")):
+def escrever_yaml_treino(nomes, destino=YAML_TREINO):
     """dados_treino.yaml: dataset original + fotos de boné, do colete padrão e do capacete.
-    Só entra pasta com foto: o git não guarda pasta vazia (ex.: val de quem gravou
-    1 vídeo por cenário) e o YOLO recusa o treino se um caminho não existir."""
+    Os caminhos são relativos à pasta do yaml. Só entra pasta com foto: o git não guarda
+    pasta vazia e o YOLO recusa o treino se um caminho não existir."""
+    base = Path(destino).resolve().parent
+
     def com_fotos(split):
-        return [f"  - {p}/images/{split}" for p in ("dados_bone", "dados_colete", "dados_capacete")
-                if any(Path(p, "images", split).glob("*.jpg"))]
-    linhas = ["# dataset de treino: original + fotos coletadas", "train:", "  - teste/train/images"]
+        return [f"  - {p}/images/{split}" for p in ("bone", "colete", "capacete")
+                if any((base / p / "images" / split).glob("*.jpg"))]
+    linhas = ["# dataset de treino: original + fotos coletadas", "train:", "  - original/train/images"]
     linhas += com_fotos("train")
-    linhas += ["val:", "  - teste/valid/images"]
+    linhas += ["val:", "  - original/valid/images"]
     linhas += com_fotos("val")
     linhas += [f"nc: {len(nomes)}", f"names: {[nomes[i] for i in sorted(nomes)]}"]
-    destino.write_text("\n".join(linhas) + "\n", encoding="utf-8")
+    Path(destino).write_text("\n".join(linhas) + "\n", encoding="utf-8")
 
 
 # --------------------------------------------------------------------------- #
@@ -262,11 +265,6 @@ def filtrar(r, cls_alvo, conf, cls_confundidas=(), dx=0, dy=0):
             if (cl in cls_alvo and cf >= conf) or (cl in cls_confundidas and cf >= max(conf, CONF_CONFUNDIDAS))]
 
 
-def achar(modelo, imagem, cls_alvo, conf, cls_confundidas=(), dx=0, dy=0):
-    """Roda o modelo na imagem e devolve filtrar() do resultado."""
-    return filtrar(modelo.predict(imagem, conf=conf, verbose=False)[0], cls_alvo, conf, cls_confundidas, dx, dy)
-
-
 def sugerir(modelo, detector_pessoa, frame, ids, cls_confundidas, confs=None):
     """Caixas sugeridas por categoria: {"capacete": [(x1, y1, x2, y2)], "colete": [...]}.
     Roda o modelo na foto inteira (uma vez) e também num recorte ampliado de cada pessoa: de longe
@@ -282,7 +280,8 @@ def sugerir(modelo, detector_pessoa, frame, ids, cls_confundidas, confs=None):
         candidatas = filtrar(inteira, ids[cat], conf, confundidas)
         for pessoa in pessoas:
             a, b, c, d = recorte(pessoa, cat, w, h)
-            candidatas += achar(modelo, frame[b:d, a:c], ids[cat], conf, confundidas, a, b)
+            r = modelo.predict(frame[b:d, a:c], conf=conf, verbose=False)[0]
+            candidatas += filtrar(r, ids[cat], conf, confundidas, a, b)
         # a mesma caixa achada na foto e no recorte: fica a mais confiante
         escolhidas = []
         for c in sorted(candidatas, key=lambda c: -c[4]):
@@ -302,14 +301,14 @@ def revisar(epi):
     vistas = set(VISTAS.read_text(encoding="utf-8").split()) if VISTAS.exists() else set()
 
     from ultralytics import YOLO
-    modelo = YOLO(MODELO)
-    ids = {cat: [i for i, n in modelo.names.items() if categoria_da_classe(n) == cat] for cat in ("capacete", "colete")}
+    modelo = YOLO(str(MODELO_EPI))
+    ids = {cat: ids_da_categoria(modelo.names, cat) for cat in ("capacete", "colete")}
     for cat, lista in ids.items():
         if not lista:
-            sys.exit(f"O modelo {MODELO} não tem classe de {cat}. Use um modelo treinado com capacete e colete.")
+            sys.exit(f"O modelo {MODELO_EPI.name} não tem classe de {cat}. Use um modelo treinado com capacete e colete.")
     cls = {cat: lista[0] for cat, lista in ids.items()}  # classe gravada no rótulo de cada categoria
     cls_confundidas = [i for i, n in modelo.names.items() if n in CONFUNDIDAS]
-    detector_pessoa = YOLO(DETECTOR_PESSOA)
+    detector_pessoa = YOLO(str(DETECTOR_PESSOA))
     for split in ("train", "val"):
         (DADOS / "images" / split).mkdir(parents=True, exist_ok=True)
         (DADOS / "labels" / split).mkdir(parents=True, exist_ok=True)
@@ -405,10 +404,11 @@ def revisar(epi):
     escrever_yaml_treino(modelo.names)
     total = {s: len(list((DADOS / "images" / s).glob("*.jpg"))) for s in ("train", "val")}
     print(f"\nNesta sessão: {aceitas} aceitas, {descartadas} descartadas.")
-    print(f"{DADOS}/: {total['train']} fotos de treino, {total['val']} de validação. dados_treino.yaml atualizado.")
+    print(f"dados/datasets/{DADOS.name}/: {total['train']} fotos de treino, {total['val']} de validação. "
+          "dados/datasets/dados_treino.yaml atualizado.")
     if not sair:
         print("Todos os vídeos revisados. Treine com:")
-        print("  python treinar.py --dados dados_treino.yaml --modelo-base modelos/epi.pt --epocas 50")
+        print("  python treinar.py --epocas 50")
 
 
 if __name__ == "__main__":

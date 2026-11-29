@@ -1,12 +1,12 @@
 # dataset de treino: original + fotos coletadas
 train:
-  - teste/train/images
-  - dados_bone/images/train
-  - dados_colete/images/train
-  - dados_capacete/images/train
+  - original/train/images
+  - bone/images/train
+  - colete/images/train
+  - capacete/images/train
 val:
-  - teste/valid/images
-  - dados_bone/images/val
-  - dados_colete/images/val
+  - original/valid/images
+  - bone/images/val
+  - colete/images/val
 nc: 5
 names: ['Balaclava', 'C_eletrica', 'Capacete', 'Operacional', 'colete']
