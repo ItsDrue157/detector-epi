@@ -219,6 +219,35 @@ def iou(a, b):
     return inter / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter + 1e-9)
 
 
+def recorte(pessoa, epi, w, h):
+    """(x1, y1, x2, y2) da região da pessoa onde procurar o EPI, presa dentro da foto.
+    colete: a pessoa toda; capacete: só o terço de cima (cabeça), com folga acima."""
+    x1, y1, x2, y2 = pessoa
+    mx = (x2 - x1) * 0.15
+    if epi == "capacete":
+        topo, base = y1 - (y2 - y1) * 0.10, y1 + (y2 - y1) / 3
+    else:
+        my = (y2 - y1) * 0.05  # folga para não cortar o colete
+        topo, base = y1 - my, y2 + my
+    return int(max(0, x1 - mx)), int(max(0, topo)), int(min(w, x2 + mx)), int(min(h, base))
+
+
+def linhas_rotulo(caixas, cls, w, h, epi, negativo):
+    """Texto do rótulo YOLO: capacete primeiro, depois colete. Em foto negativa
+    (sem o EPI do modo), as caixas desse EPI são ignoradas."""
+    linhas = []
+    for nome in ("capacete", "colete"):
+        if negativo and nome == epi:
+            continue
+        linhas += [linha_yolo(c, cls[nome], w, h) for c in caixas[nome]]
+    return "\n".join(linhas)
+
+
+def pode_aceitar(caixas, epi, negativo):
+    """Aceitar exige o EPI do modo marcado, a não ser que a foto seja negativa."""
+    return negativo or bool(caixas[epi])
+
+
 def achar_coletes(modelo, imagem, cls_colete, cls_confundidas, dx=0, dy=0):
     """[(x1, y1, x2, y2, conf)] dos coletes numa imagem; dx/dy levam o recorte de volta à foto."""
     r = modelo.predict(imagem, conf=CONF_COLETE, verbose=False)[0]

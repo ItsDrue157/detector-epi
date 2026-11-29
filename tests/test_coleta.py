@@ -43,3 +43,34 @@ def test_split_do_video(tmp_path):
         (tmp_path / "images" / "train" / f"frente__A__{i:06d}.jpg").touch()
     assert coleta.split_do_video("frente__A", tmp_path) == "train"   # vídeo já começado
     assert coleta.split_do_video("frente__B", tmp_path) == "val"     # val < 25%
+
+
+def test_recorte_colete_igual_ao_de_hoje():
+    assert coleta.recorte((100, 100, 200, 300), "colete", 640, 480) == (85, 90, 215, 310)
+
+def test_recorte_cabeca_terco_de_cima():
+    assert coleta.recorte((100, 100, 200, 400), "capacete", 640, 480) == (85, 70, 215, 200)
+
+def test_recorte_cabeca_nao_sai_da_foto():
+    x1, y1, x2, y2 = coleta.recorte((0, 0, 100, 300), "capacete", 640, 480)
+    assert (x1, y1) == (0, 0) and x2 <= 640 and y2 <= 480
+
+CLS = {"capacete": 2, "colete": 4}
+
+def test_rotulo_duas_classes():
+    caixas = {"capacete": [(0, 0, 100, 50)], "colete": [(0, 100, 200, 300)]}
+    linhas = coleta.linhas_rotulo(caixas, CLS, 200, 400, "capacete", False).split("\n")
+    assert linhas == ["2 0.250000 0.062500 0.500000 0.125000", "4 0.500000 0.500000 1.000000 0.500000"]
+
+def test_rotulo_negativo_descarta_epi_do_modo():
+    caixas = {"capacete": [(0, 0, 100, 50)], "colete": [(0, 100, 200, 300)]}
+    assert coleta.linhas_rotulo(caixas, CLS, 200, 400, "capacete", True) == "4 0.500000 0.500000 1.000000 0.500000"
+
+def test_rotulo_vazio():
+    assert coleta.linhas_rotulo({"capacete": [], "colete": []}, CLS, 200, 400, "capacete", True) == ""
+
+def test_pode_aceitar():
+    so_colete = {"capacete": [], "colete": [(0, 0, 1, 1)]}
+    assert not coleta.pode_aceitar(so_colete, "capacete", False)
+    assert coleta.pode_aceitar(so_colete, "colete", False)
+    assert coleta.pode_aceitar(so_colete, "capacete", True)
