@@ -13,13 +13,19 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
+import math
+import random
 import re
+import struct
 import sys
 import threading
 import time
+import wave
 import winsound
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -46,6 +52,7 @@ CONF_COLETE = None          # confiança mínima só do colete (ex.: 0.6 se cami
 IOU = 0.50                  # IoU do NMS
 LARGURA, ALTURA = 1280, 720  # resolução pedida à webcam
 INTERVALO_ALERTA = 5.0      # segundos mínimos entre dois alertas salvos
+VOLUME_TESTE = 0.2          # volume do --som-teste (0-1)
 FRAMES_CONFIRMACAO = 8      # nº de frames seguidos com infração antes de alertar
 
 # Perfis de hardware. cpu: imagem 480 (mAP50 igual ao 640), pessoa (nano) a cada 3 frames.
@@ -219,6 +226,29 @@ def desenhar_painel(frame, fps, n_pessoas, n_infratores, exigir, alerta_ativo, p
 
 
 # ---- Alertas e registro ---------------------------------------------------------- #
+@lru_cache(maxsize=None)
+def som_toc(volume: float) -> bytes:
+    """WAV de um 'toc' suave (estilo switch brown): tom grave + ruído abafado, 60 ms."""
+    taxa, n = 44100, 2646
+    sorteio = random.Random(7)                       # fixo: o som é sempre o mesmo
+    alfa = 1 - math.exp(-2 * math.pi * 2500 / taxa)  # passa-baixa de 1 polo no ruído
+    filtrado, amostras = 0.0, []
+    for i in range(n):
+        t = i / taxa
+        filtrado += alfa * (sorteio.uniform(-1, 1) - filtrado)
+        tom = math.sin(2 * math.pi * 300 * t) * math.exp(-t / 0.012)
+        ruido = filtrado * 4 * math.exp(-t / 0.005)
+        ataque = min(1.0, i / (taxa * 0.0008))       # 0,8 ms de entrada, evita estalo
+        amostras.append(ataque * (0.55 * tom + 0.45 * ruido))
+    pico = max(abs(a) for a in amostras) or 1.0
+    dados = b"".join(struct.pack("<h", round(a / pico * volume * 32767)) for a in amostras)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(taxa)
+        w.writeframes(dados)
+    return buf.getvalue()
+
+
 def bipe():
     """Toca o bipe numa thread, para o vídeo não travar enquanto ele soa."""
     def _tocar():

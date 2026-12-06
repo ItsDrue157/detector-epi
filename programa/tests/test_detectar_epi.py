@@ -1,4 +1,4 @@
-import hashlib, sys, types
+import hashlib, io, struct, sys, types, wave
 from pathlib import Path
 import numpy as np
 import pytest
@@ -250,3 +250,25 @@ def test_gpu_pedida_sem_cuda_cai_na_cpu(capsys):
 def test_argumentos_padrao():
     a = de._ler_argumentos([])
     assert (a.fonte, a.gpu, a.exigir, a.salvar, a.sem_som) == ("0", False, ["capacete", "colete"], None, False)
+
+
+def _ler_wav(dados):
+    with wave.open(io.BytesIO(dados)) as w:
+        params = (w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes())
+        amostras = struct.unpack(f"<{w.getnframes()}h", w.readframes(w.getnframes()))
+    return params, amostras
+
+
+def test_som_toc_formato_e_pico():
+    (canais, larg, taxa, n), amostras = _ler_wav(de.som_toc(de.VOLUME_TESTE))
+    assert (canais, larg, taxa, n) == (1, 2, 44100, 2646)   # 60 ms
+    assert max(abs(a) for a in amostras) == round(0.2 * 32767)
+    assert amostras[0] == 0                                  # ataque começa do zero, sem estalo
+
+
+def test_som_toc_em_cache_e_deterministico():
+    assert de.som_toc(0.2) is de.som_toc(0.2)
+    de.som_toc.cache_clear()
+    a = de.som_toc(0.2)
+    de.som_toc.cache_clear()
+    assert de.som_toc(0.2) == a
