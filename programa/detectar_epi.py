@@ -249,22 +249,28 @@ def som_toc(volume: float) -> bytes:
     return buf.getvalue()
 
 
-def bipe():
-    """Toca o bipe numa thread, para o vídeo não travar enquanto ele soa."""
-    def _tocar():
-        try:
+def _tocar(volume: float):
+    """Volume cheio: bipe de sempre. Abaixo disso: o toc suave, tocado da memória."""
+    try:
+        if volume >= 1.0:
             winsound.Beep(1200, 350)
-        except RuntimeError:  # PC sem dispositivo de som: segue sem bipe
-            pass
-    threading.Thread(target=_tocar, daemon=True).start()
+        else:  # SND_MEMORY não combina com SND_ASYNC; já estamos numa thread
+            winsound.PlaySound(som_toc(volume), winsound.SND_MEMORY)
+    except RuntimeError:  # PC sem dispositivo de som: segue sem som
+        pass
+
+
+def bipe(volume: float = 1.0):
+    """Toca o alerta numa thread, para o vídeo não travar enquanto ele soa."""
+    threading.Thread(target=_tocar, args=(volume,), daemon=True).start()
 
 
 class RegistroOcorrencias:
     """Salva o print de cada ocorrência e anota uma linha em registro.csv.
     Alertas automáticos respeitam o intervalo mínimo; o print manual (forcar) não."""
 
-    def __init__(self, pasta: Path, intervalo_s: float, som: bool):
-        self.pasta, self.intervalo, self.som = pasta, intervalo_s, som
+    def __init__(self, pasta: Path, intervalo_s: float, volume: float):
+        self.pasta, self.intervalo, self.volume = pasta, intervalo_s, volume
         self.ultimo = 0.0
         self.pasta.mkdir(parents=True, exist_ok=True)
         self.csv = self.pasta / "registro.csv"
@@ -284,8 +290,8 @@ class RegistroOcorrencias:
         arq = self.pasta / f"ocorrencia_{carimbo}.jpg"
         cv2.imwrite(str(arq), frame)
         self._anotar([datetime.now().isoformat(timespec="seconds"), n_pessoas, sem_cap, sem_col, arq.name])
-        if self.som and not forcar:
-            bipe()
+        if self.volume > 0 and not forcar:
+            bipe(self.volume)
         print(f"[ALERTA] {carimbo}  sem capacete: {sem_cap}  sem colete: {sem_col}  -> {arq}")
         return True
 
@@ -478,7 +484,8 @@ def rodar_video(detector, args, exigir):
     if args.fonte.isdigit() or args.fonte.lower().startswith(("rtsp://", "http://", "https://")):
         cap = CapturaAoVivo(cap)
 
-    registro = RegistroOcorrencias(PASTA_OCORRENCIAS, INTERVALO_ALERTA, som=not args.sem_som)
+    registro = RegistroOcorrencias(PASTA_OCORRENCIAS, INTERVALO_ALERTA,
+                                  volume=0.0 if args.sem_som else 1.0)
     cv2.namedWindow(JANELA, cv2.WINDOW_NORMAL)
 
     fps, t_anterior, pausado, frames_infracao, ultimo_frame = 0.0, None, False, 0, None

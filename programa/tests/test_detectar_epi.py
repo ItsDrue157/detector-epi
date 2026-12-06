@@ -118,8 +118,8 @@ def test_painel_pausado_igual_ao_original():
 
 def test_registro_csv_intervalo_e_bipe(tmp_path, monkeypatch):
     bipes = []
-    monkeypatch.setattr(de, "bipe", lambda: bipes.append(1))
-    reg = de.RegistroOcorrencias(tmp_path, intervalo_s=5.0, som=True)
+    monkeypatch.setattr(de, "bipe", lambda volume=1.0: bipes.append(volume))
+    reg = de.RegistroOcorrencias(tmp_path, intervalo_s=5.0, volume=0.2)
     frame = np.zeros((10, 10, 3), np.uint8)
     assert reg.registrar(frame, 2, 1, 0) is True
     assert reg.registrar(frame, 2, 1, 0) is False          # dentro do intervalo
@@ -128,12 +128,40 @@ def test_registro_csv_intervalo_e_bipe(tmp_path, monkeypatch):
     linhas = (tmp_path / "registro.csv").read_text(encoding="utf-8").splitlines()
     assert linhas[0] == "data_hora;pessoas;sem_capacete;sem_colete;imagem"
     assert [l.split(";")[1:4] for l in linhas[1:]] == [["2", "1", "0"], ["0", "0", "0"]]
-    assert all((tmp_path / l.split(";")[4]).exists() for l in linhas[1:]) and bipes == [1]
+    assert all((tmp_path / l.split(";")[4]).exists() for l in linhas[1:]) and bipes == [0.2]
 
 def test_registro_nao_reescreve_cabecalho(tmp_path):
     (tmp_path / "registro.csv").write_text("antigo\n", encoding="utf-8")
-    de.RegistroOcorrencias(tmp_path, 5.0, som=False)
+    de.RegistroOcorrencias(tmp_path, 5.0, volume=0.0)
     assert (tmp_path / "registro.csv").read_text(encoding="utf-8") == "antigo\n"
+
+def test_registro_volume_zero_nao_bipa(tmp_path, monkeypatch):
+    bipes = []
+    monkeypatch.setattr(de, "bipe", lambda volume=1.0: bipes.append(volume))
+    reg = de.RegistroOcorrencias(tmp_path, 5.0, volume=0.0)
+    assert reg.registrar(np.zeros((10, 10, 3), np.uint8), 1, 1, 0) is True and bipes == []
+
+def test_tocar_volume_cheio_usa_beep(monkeypatch):
+    chamadas = []
+    monkeypatch.setattr(de.winsound, "Beep", lambda f, d: chamadas.append(("beep", f, d)))
+    monkeypatch.setattr(de.winsound, "PlaySound", lambda s, fl: chamadas.append(("wav", fl)))
+    de._tocar(1.0)
+    assert chamadas == [("beep", 1200, 350)]
+
+def test_tocar_volume_teste_usa_toc_em_memoria(monkeypatch):
+    chamadas = []
+    monkeypatch.setattr(de.winsound, "Beep", lambda f, d: chamadas.append("beep"))
+    monkeypatch.setattr(de.winsound, "PlaySound", lambda s, fl: chamadas.append((s, fl)))
+    de._tocar(0.2)
+    assert chamadas == [(de.som_toc(0.2), de.winsound.SND_MEMORY)]
+
+def test_tocar_sem_dispositivo_de_som_nao_quebra(monkeypatch):
+    def falha(*_):
+        raise RuntimeError("sem som")
+    monkeypatch.setattr(de.winsound, "Beep", falha)
+    monkeypatch.setattr(de.winsound, "PlaySound", falha)
+    de._tocar(1.0)
+    de._tocar(0.2)
 
 class FakeCap:
     def __init__(self, frames):
