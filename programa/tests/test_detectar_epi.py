@@ -153,7 +153,7 @@ def test_tocar_volume_teste_usa_toc_em_memoria(monkeypatch):
     monkeypatch.setattr(de.winsound, "Beep", lambda f, d: chamadas.append("beep"))
     monkeypatch.setattr(de.winsound, "PlaySound", lambda s, fl: chamadas.append((s, fl)))
     de._tocar(0.2)
-    assert chamadas == [(de.som_toc(0.2), de.winsound.SND_MEMORY)]
+    assert chamadas == [(de.som_toc(0.2), de.winsound.SND_MEMORY | de.winsound.SND_NODEFAULT)]
 
 def test_tocar_sem_dispositivo_de_som_nao_quebra(monkeypatch):
     def falha(*_):
@@ -277,7 +277,8 @@ def test_gpu_pedida_sem_cuda_cai_na_cpu(capsys):
 
 def test_argumentos_padrao():
     a = de._ler_argumentos([])
-    assert (a.fonte, a.gpu, a.exigir, a.salvar, a.sem_som, a.som_teste) ==         ("0", False, ["capacete", "colete"], None, False, False)
+    assert (a.fonte, a.gpu, a.exigir, a.salvar, a.sem_som, a.som_teste) == \
+        ("0", False, ["capacete", "colete"], None, False, False)
 
 
 @pytest.mark.parametrize("argv,volume", [([], 1.0), (["--sem-som"], 0.0), (["--som-teste"], 0.2)])

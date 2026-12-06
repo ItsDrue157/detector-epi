@@ -255,7 +255,8 @@ def _tocar(volume: float):
         if volume >= 1.0:
             winsound.Beep(1200, 350)
         else:  # SND_MEMORY não combina com SND_ASYNC; já estamos numa thread
-            winsound.PlaySound(som_toc(volume), winsound.SND_MEMORY)
+            # SND_NODEFAULT: sem som padrão do Windows se falhar
+            winsound.PlaySound(som_toc(volume), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
     except RuntimeError:  # PC sem dispositivo de som: segue sem som
         pass
 
