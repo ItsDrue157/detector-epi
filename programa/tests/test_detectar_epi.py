@@ -24,9 +24,33 @@ COLETE = det("colete", 130, 180, 170, 220, nome="vest")
     ("no_helmet", "sem_capacete"), ("helmet_off", "sem_capacete"), ("vest_off", "sem_colete"),
     ("Hardhat-on", "capacete"), ("without vest", "sem_colete"), ("Person with helmet", "pessoa"),
     ("sem capacete", "sem_capacete"), ("nohelmet", "sem_capacete"), ("novest", "sem_colete"),
-    ("Colete", "colete"), ("Balaclava", None)])
+    ("Colete", "colete"), ("Balaclava", None),
+    # classes do dataset brasileiro (Quadro 9 do TCC) e o "Hardhat" de outros datasets
+    ("Capacete", "capacete"), ("colete", "colete"), ("C_eletrica", None), ("Operacional", None),
+    ("Hardhat", "capacete")])
 def test_categoria_da_classe(nome, esperado):
     assert categoria_da_classe(nome) == esperado
+
+
+# ---- Casos do Quadro 9 do TCC (seção 4.2) que não estão nos testes acima ------- #
+def test_pessoa_sem_nenhum_epi():
+    status, orfas = avaliar_pessoas([PESSOA])
+    assert status[0].faltando(AMBOS) == ["capacete", "colete"] and orfas == []
+
+def test_colete_no_tronco_da_segunda_pessoa():
+    segunda = det("pessoa", 400, 100, 500, 300)
+    colete_da_segunda = det("colete", 430, 180, 470, 220)
+    status, _ = avaliar_pessoas([PESSOA, segunda, colete_da_segunda])
+    assert [s.faltando({"colete"}) for s in status] == [["colete"], []]
+
+def test_capacete_mais_confiante_que_sem_capacete():
+    status, _ = avaliar_pessoas([PESSOA, det("capacete", 140, 100, 160, 120, conf=0.8),
+                                 det("sem_capacete", 140, 100, 160, 120, conf=0.5)])
+    assert status[0].faltando({"capacete"}) == []
+
+def test_exigindo_so_capacete_pessoa_sem_colete_e_conforme():
+    status, _ = avaliar_pessoas([PESSOA, CAPACETE])
+    assert status[0].faltando({"capacete"}) == [] and status[0].faltando(AMBOS) == ["colete"]
 
 def test_ids_da_categoria():
     assert de.ids_da_categoria({0: "helmet", 1: "person", 2: "Hardhat"}, "capacete") == [0, 2]
