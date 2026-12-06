@@ -2,7 +2,7 @@
 Detector de EPI (capacete e colete) em tempo real com YOLO, para Windows.
 
 Uso:  python detectar_epi.py [--fonte 0|1|video.mp4|foto.jpg|rtsp://...] [--gpu]
-                             [--exigir capacete colete] [--salvar saida.mp4] [--sem-som]
+                             [--exigir capacete colete] [--salvar saida.mp4] [--sem-som | --som-teste]
 Mais exemplos no README.md desta pasta. Ajustes finos (confiança, intervalo de
 alertas, resolução da câmera...) ficam na seção "Configuração", logo abaixo.
 
@@ -13,13 +13,19 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
+import math
+import random
 import re
+import struct
 import sys
 import threading
 import time
+import wave
 import winsound
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -46,6 +52,7 @@ CONF_COLETE = None          # confiança mínima só do colete (ex.: 0.6 se cami
 IOU = 0.50                  # IoU do NMS
 LARGURA, ALTURA = 1280, 720  # resolução pedida à webcam
 INTERVALO_ALERTA = 5.0      # segundos mínimos entre dois alertas salvos
+VOLUME_TESTE = 0.2          # volume do --som-teste (0-1)
 FRAMES_CONFIRMACAO = 8      # nº de frames seguidos com infração antes de alertar
 
 # Perfis de hardware. cpu: imagem 480 (mAP50 igual ao 640), pessoa (nano) a cada 3 frames.
@@ -219,22 +226,52 @@ def desenhar_painel(frame, fps, n_pessoas, n_infratores, exigir, alerta_ativo, p
 
 
 # ---- Alertas e registro ---------------------------------------------------------- #
-def bipe():
-    """Toca o bipe numa thread, para o vídeo não travar enquanto ele soa."""
-    def _tocar():
-        try:
+@lru_cache(maxsize=None)
+def som_toc(volume: float) -> bytes:
+    """WAV de um 'toc' suave (estilo switch brown): tom grave + ruído abafado, 60 ms."""
+    taxa, n = 44100, 2646
+    sorteio = random.Random(7)                       # fixo: o som é sempre o mesmo
+    alfa = 1 - math.exp(-2 * math.pi * 2500 / taxa)  # passa-baixa de 1 polo no ruído
+    filtrado, amostras = 0.0, []
+    for i in range(n):
+        t = i / taxa
+        filtrado += alfa * (sorteio.uniform(-1, 1) - filtrado)
+        tom = math.sin(2 * math.pi * 300 * t) * math.exp(-t / 0.012)
+        ruido = filtrado * 4 * math.exp(-t / 0.005)
+        ataque = min(1.0, i / (taxa * 0.0008))       # 0,8 ms de entrada, evita estalo
+        amostras.append(ataque * (0.55 * tom + 0.45 * ruido))
+    pico = max(abs(a) for a in amostras) or 1.0
+    dados = b"".join(struct.pack("<h", round(a / pico * volume * 32767)) for a in amostras)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(taxa)
+        w.writeframes(dados)
+    return buf.getvalue()
+
+
+def _tocar(volume: float):
+    """Volume cheio: bipe de sempre. Abaixo disso: o toc suave, tocado da memória."""
+    try:
+        if volume >= 1.0:
             winsound.Beep(1200, 350)
-        except RuntimeError:  # PC sem dispositivo de som: segue sem bipe
-            pass
-    threading.Thread(target=_tocar, daemon=True).start()
+        else:  # SND_MEMORY não combina com SND_ASYNC; já estamos numa thread
+            # SND_NODEFAULT: sem som padrão do Windows se falhar
+            winsound.PlaySound(som_toc(volume), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+    except RuntimeError:  # PC sem dispositivo de som: segue sem som
+        pass
+
+
+def bipe(volume: float = 1.0):
+    """Toca o alerta numa thread, para o vídeo não travar enquanto ele soa."""
+    threading.Thread(target=_tocar, args=(volume,), daemon=True).start()
 
 
 class RegistroOcorrencias:
     """Salva o print de cada ocorrência e anota uma linha em registro.csv.
     Alertas automáticos respeitam o intervalo mínimo; o print manual (forcar) não."""
 
-    def __init__(self, pasta: Path, intervalo_s: float, som: bool):
-        self.pasta, self.intervalo, self.som = pasta, intervalo_s, som
+    def __init__(self, pasta: Path, intervalo_s: float, volume: float):
+        self.pasta, self.intervalo, self.volume = pasta, intervalo_s, volume
         self.ultimo = 0.0
         self.pasta.mkdir(parents=True, exist_ok=True)
         self.csv = self.pasta / "registro.csv"
@@ -254,8 +291,8 @@ class RegistroOcorrencias:
         arq = self.pasta / f"ocorrencia_{carimbo}.jpg"
         cv2.imwrite(str(arq), frame)
         self._anotar([datetime.now().isoformat(timespec="seconds"), n_pessoas, sem_cap, sem_col, arq.name])
-        if self.som and not forcar:
-            bipe()
+        if self.volume > 0 and not forcar:
+            bipe(self.volume)
         print(f"[ALERTA] {carimbo}  sem capacete: {sem_cap}  sem colete: {sem_col}  -> {arq}")
         return True
 
@@ -448,7 +485,8 @@ def rodar_video(detector, args, exigir):
     if args.fonte.isdigit() or args.fonte.lower().startswith(("rtsp://", "http://", "https://")):
         cap = CapturaAoVivo(cap)
 
-    registro = RegistroOcorrencias(PASTA_OCORRENCIAS, INTERVALO_ALERTA, som=not args.sem_som)
+    registro = RegistroOcorrencias(PASTA_OCORRENCIAS, INTERVALO_ALERTA,
+                                  volume_do_alerta(args))
     cv2.namedWindow(JANELA, cv2.WINDOW_NORMAL)
 
     fps, t_anterior, pausado, frames_infracao, ultimo_frame = 0.0, None, False, 0, None
@@ -539,8 +577,17 @@ def _ler_argumentos(argv=None) -> argparse.Namespace:
     ap.add_argument("--exigir", nargs="+", default=["capacete", "colete"],
                     choices=["capacete", "colete"], help="quais EPIs são obrigatórios")
     ap.add_argument("--salvar", default=None, help="salva o vídeo/foto com as marcações neste caminho")
-    ap.add_argument("--sem-som", action="store_true", help="desliga o bipe dos alertas")
+    som = ap.add_mutually_exclusive_group()
+    som.add_argument("--sem-som", action="store_true", help="desliga o bipe dos alertas")
+    som.add_argument("--som-teste", action="store_true", help="bipe baixinho (toc a 20%%) para apresentações")
     return ap.parse_args(argv)
+
+
+def volume_do_alerta(args: argparse.Namespace) -> float:
+    """Volume do bipe: 0 com --sem-som, VOLUME_TESTE com --som-teste, senão 1."""
+    if args.sem_som:
+        return 0.0
+    return VOLUME_TESTE if args.som_teste else 1.0
 
 
 def main():
