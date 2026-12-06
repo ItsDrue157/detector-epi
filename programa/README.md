@@ -40,6 +40,7 @@ python programa/detectar_epi.py --fonte "rtsp://usuario:senha@192.168.0.10:554/s
 python programa/detectar_epi.py --exigir capacete       # cobra só o capacete
 python programa/detectar_epi.py --sem-som               # sem bipe
 python programa/detectar_epi.py --som-teste             # toc baixinho, para apresentações
+python programa/detectar_epi.py --sem-openvino          # CPU com PyTorch (para comparar FPS)
 ```
 
 | Tecla | Ação |
@@ -55,15 +56,17 @@ python programa/detectar_epi.py --som-teste             # toc baixinho, para apr
 | Uso | apresentação, PC sem placa NVIDIA | PC com RTX 40/50, e treino |
 | Imagem no modelo | 480 | 640 |
 | Detector de pessoa | `yolo26n`, a cada 3 frames | `yolo26s`, todo frame |
-| Tempo por frame | ~38 ms (~26 FPS, Intel 12ª geração) | ~25 ms (~40 FPS, RTX 5060) |
+| Motor | OpenVINO (exportado sozinho na 1ª execução) | PyTorch |
+| Tempo dos modelos por frame | ~25 ms (~40 FPS, i5-12400F); ~40 ms com `--sem-openvino` | ~25 ms (~40 FPS, RTX 5060) |
 | mAP50 no teste (60 fotos, modelo de 28/11) | 0,810 | 0,798 |
 
 Por que o modo CPU é assim (tudo medido):
 
+- **OpenVINO dinâmico:** modelo de EPI 21,6 ms contra 33,9 ms do PyTorch, e pessoa 10,0 contra 18,0 ms, com o mesmo mAP (0,810 / 0,519) e os mesmos acertos de capacete e colete no teste. A pasta `modelos/*_openvino_model/` é gerada de novo quando o `.pt` muda (re-treino). Sem o pacote `openvino`, o programa avisa e usa o PyTorch.
 - **Imagem 480:** 1,45× mais rápido que 640, sem perda no mAP50 (no teste: 0,810 em 480 contra 0,798 em 640).
 - **Pessoa com o `yolo26n` a cada 3 frames:** 18 ms contra 48 ms do `yolo26s`, e achou 28 das 30 pessoas que o `yolo26s` achou. O alerta já espera 8 frames, então pular frames não atrapalha.
 - **Captura em thread:** guarda só o frame mais recente, para a imagem não ficar atrasada quando a CPU é mais lenta que a câmera.
-- Descartado: ONNX Runtime na CPU ficou **mais lento** que o PyTorch (72 ms contra 48 ms).
+- Descartado: ONNX Runtime na CPU ficou **mais lento** que o PyTorch (72 ms contra 48 ms). OpenVINO estático (imagem quadrada) ganhou pouco (31,5 ms) e INT8 (11,5 ms) não compensa o risco, já que o FP32 passa de 30 FPS.
 
 Se a placa não for RTX 40/50, o `--gpu` avisa e roda mesmo assim. Sem placa NVIDIA, cai para a CPU.
 

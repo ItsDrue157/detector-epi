@@ -3,6 +3,7 @@ Detector de EPI (capacete e colete) em tempo real com YOLO, para Windows.
 
 Uso:  python detectar_epi.py [--fonte 0|1|video.mp4|foto.jpg|rtsp://...] [--gpu]
                              [--exigir capacete colete] [--salvar saida.mp4] [--sem-som | --som-teste]
+                             [--sem-openvino]
 Mais exemplos no README.md desta pasta. Ajustes finos (confiança, intervalo de
 alertas, resolução da câmera...) ficam na seção "Configuração", logo abaixo.
 
@@ -13,10 +14,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import importlib.util
 import io
 import math
 import random
 import re
+import shutil
 import struct
 import sys
 import threading
@@ -569,6 +572,40 @@ def escolher_dispositivo(gpu: bool, aviso_sem_gpu: str, cor=str) -> dict:
     return perfil
 
 
+def _exportar_openvino(caminho_pt: Path, imgsz: int):
+    from ultralytics import YOLO
+    YOLO(str(caminho_pt)).export(format="openvino", imgsz=imgsz, dynamic=True)  # dinâmico: aceita 16:9 sem virar quadrado
+
+
+def modelo_openvino(caminho_pt: Path, imgsz: int) -> Path | None:
+    """Pasta OpenVINO do modelo, exportada na 1ª vez ou quando o .pt fica mais novo (re-treino).
+    None se o .pt não existe ou se a exportação falhar."""
+    caminho_pt = Path(caminho_pt)
+    if not caminho_pt.exists():
+        return None
+    pasta = caminho_pt.with_name(f"{caminho_pt.stem}_openvino_model")
+    xml = pasta / f"{caminho_pt.stem}.xml"
+    if not xml.exists() or xml.stat().st_mtime < caminho_pt.stat().st_mtime:
+        print(f"Exportando '{_rel(caminho_pt)}' para OpenVINO (só na primeira vez, alguns segundos)...")
+        shutil.rmtree(pasta, ignore_errors=True)
+        try:
+            _exportar_openvino(caminho_pt, imgsz)
+        except Exception as e:  # qualquer falha da exportação: segue no PyTorch
+            print(f"[AVISO] Exportação para OpenVINO falhou ({e}). Usando PyTorch.")
+            return None
+    return pasta
+
+
+def preparar_openvino(perfil: dict, modelo_epi: Path) -> Path:
+    """Na CPU, troca os .pt pelas exportações OpenVINO (~40% mais rápido, mesmo mAP no teste).
+    Devolve o modelo de EPI a usar e ajusta perfil["modelo_pessoa"]. Sem o pacote, segue no PyTorch."""
+    if importlib.util.find_spec("openvino") is None:
+        print("[AVISO] OpenVINO não instalado: rodando com PyTorch (mais lento). Instale com:  pip install openvino")
+        return modelo_epi
+    perfil["modelo_pessoa"] = modelo_openvino(perfil["modelo_pessoa"], perfil["imgsz"]) or perfil["modelo_pessoa"]
+    return modelo_openvino(modelo_epi, perfil["imgsz"]) or modelo_epi
+
+
 def _ler_argumentos(argv=None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Detecção de EPI (capacete e colete) com YOLO")
     ap.add_argument("--fonte", default="0",
@@ -580,6 +617,7 @@ def _ler_argumentos(argv=None) -> argparse.Namespace:
     som = ap.add_mutually_exclusive_group()
     som.add_argument("--sem-som", action="store_true", help="desliga o bipe dos alertas")
     som.add_argument("--som-teste", action="store_true", help="bipe baixinho (toc a 20%%) para apresentações")
+    ap.add_argument("--sem-openvino", action="store_true", help="na CPU, usa o PyTorch em vez do OpenVINO (comparar FPS)")
     return ap.parse_args(argv)
 
 
@@ -597,9 +635,13 @@ def main():
 
     perfil = escolher_dispositivo(args.gpu, "[AVISO] --gpu pedido, mas nenhuma placa NVIDIA (CUDA) foi encontrada. "
                                             "Rodando na CPU.\n        Confira se instalou com:  ")
-    print(f"Rodando na {'GPU' if perfil['dispositivo'] != 'cpu' else 'CPU'} · imagem {perfil['imgsz']} · "
+    modelo_epi = MODELO_EPI
+    if perfil["dispositivo"] == "cpu" and not args.sem_openvino:
+        modelo_epi = preparar_openvino(perfil, MODELO_EPI)
+    motor = "OpenVINO" if Path(modelo_epi).is_dir() else "PyTorch"
+    print(f"Rodando na {'GPU' if perfil['dispositivo'] != 'cpu' else 'CPU'} ({motor}) · imagem {perfil['imgsz']} · "
           f"pessoas: {_rel(perfil['modelo_pessoa'])} a cada {perfil['pessoa_a_cada']} frame(s)")
-    detector = DetectorEPI(MODELO_EPI, perfil, {"capacete": CONF_CAPACETE, "colete": CONF_COLETE})
+    detector = DetectorEPI(modelo_epi, perfil, {"capacete": CONF_CAPACETE, "colete": CONF_COLETE})
 
     exigir = set(args.exigir)
     if Path(args.fonte).suffix.lower() in EXT_IMAGEM:

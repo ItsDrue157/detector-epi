@@ -7,3 +7,4 @@ torchvision
 ultralytics>=8.4.0
 opencv-python>=4.8
 numpy
+openvino>=2025.0                # motor da CPU (~40% mais rápido que o PyTorch)

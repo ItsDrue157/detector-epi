@@ -12,9 +12,11 @@ programa/ocorrencias/
 
 # modelos: só o yolo26s_epi.pt e os detectores de pessoa vão para o git.
 # O backup é local (o histórico do git já guarda o anterior) e os .onnx
-# são exportações que dá para gerar de novo.
+# e as pastas *_openvino_model são exportações que dá para gerar de novo
+# (o detectar_epi.py exporta sozinho na CPU).
 programa/modelos/*_backup.pt
 programa/modelos/*.onnx
+programa/modelos/*_openvino_model/
 
 # saídas de treino (grandes)
 dados/treinos/

@@ -311,3 +311,55 @@ def test_som_toc_em_cache_e_deterministico():
     a = de.som_toc(0.2)
     de.som_toc.cache_clear()
     assert de.som_toc(0.2) == a
+
+
+# ---- OpenVINO na CPU ------------------------------------------------------------ #
+def _exportador_falso(chamadas):
+    def exportar(pt, imgsz):
+        chamadas.append((pt, imgsz))
+        pasta = pt.with_name(f"{pt.stem}_openvino_model")
+        pasta.mkdir()
+        (pasta / f"{pt.stem}.xml").write_text("x")
+    return exportar
+
+def test_modelo_openvino_exporta_so_na_primeira_vez(tmp_path, monkeypatch):
+    pt, chamadas = tmp_path / "m.pt", []
+    pt.write_bytes(b"pt")
+    monkeypatch.setattr(de, "_exportar_openvino", _exportador_falso(chamadas))
+    assert de.modelo_openvino(pt, 480) == tmp_path / "m_openvino_model"
+    assert de.modelo_openvino(pt, 480) == tmp_path / "m_openvino_model"
+    assert chamadas == [(pt, 480)]
+
+def test_modelo_openvino_reexporta_se_pt_mais_novo(tmp_path, monkeypatch):
+    import os
+    pt, chamadas = tmp_path / "m.pt", []
+    pt.write_bytes(b"pt")
+    _exportador_falso([])(pt, 480)
+    xml = tmp_path / "m_openvino_model" / "m.xml"
+    os.utime(xml, (pt.stat().st_mtime - 60,) * 2)          # exportação velha, .pt re-treinado
+    monkeypatch.setattr(de, "_exportar_openvino", _exportador_falso(chamadas))
+    assert de.modelo_openvino(pt, 480) == tmp_path / "m_openvino_model" and chamadas == [(pt, 480)]
+
+def test_modelo_openvino_falha_ou_sem_pt_devolve_none(tmp_path, monkeypatch):
+    def falha(*_):
+        raise RuntimeError("quebrou")
+    monkeypatch.setattr(de, "_exportar_openvino", falha)
+    pt = tmp_path / "m.pt"
+    assert de.modelo_openvino(pt, 480) is None             # .pt não existe
+    pt.write_bytes(b"pt")
+    assert de.modelo_openvino(pt, 480) is None             # exportação falhou
+
+def test_preparar_openvino_sem_pacote_segue_no_pytorch(monkeypatch):
+    monkeypatch.setattr(de.importlib.util, "find_spec", lambda nome: None)
+    perfil = {"modelo_pessoa": Path("p.pt"), "imgsz": 480}
+    assert de.preparar_openvino(perfil, Path("e.pt")) == Path("e.pt") and perfil["modelo_pessoa"] == Path("p.pt")
+
+def test_preparar_openvino_troca_os_dois_modelos(monkeypatch):
+    monkeypatch.setattr(de.importlib.util, "find_spec", lambda nome: object())
+    monkeypatch.setattr(de, "modelo_openvino", lambda pt, imgsz: Path(f"{Path(pt).stem}_openvino_model"))
+    perfil = {"modelo_pessoa": Path("p.pt"), "imgsz": 480}
+    assert de.preparar_openvino(perfil, Path("e.pt")) == Path("e_openvino_model")
+    assert perfil["modelo_pessoa"] == Path("p_openvino_model")
+
+def test_sem_openvino_padrao_desligado():
+    assert de._ler_argumentos([]).sem_openvino is False and de._ler_argumentos(["--sem-openvino"]).sem_openvino
