@@ -277,7 +277,17 @@ def test_gpu_pedida_sem_cuda_cai_na_cpu(capsys):
 
 def test_argumentos_padrao():
     a = de._ler_argumentos([])
-    assert (a.fonte, a.gpu, a.exigir, a.salvar, a.sem_som) == ("0", False, ["capacete", "colete"], None, False)
+    assert (a.fonte, a.gpu, a.exigir, a.salvar, a.sem_som, a.som_teste) ==         ("0", False, ["capacete", "colete"], None, False, False)
+
+
+@pytest.mark.parametrize("argv,volume", [([], 1.0), (["--sem-som"], 0.0), (["--som-teste"], 0.2)])
+def test_volume_do_alerta(argv, volume):
+    assert de.volume_do_alerta(de._ler_argumentos(argv)) == volume
+
+
+def test_sem_som_e_som_teste_juntos_da_erro():
+    with pytest.raises(SystemExit):
+        de._ler_argumentos(["--sem-som", "--som-teste"])
 
 
 def _ler_wav(dados):

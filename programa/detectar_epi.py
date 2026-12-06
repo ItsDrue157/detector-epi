@@ -2,7 +2,7 @@
 Detector de EPI (capacete e colete) em tempo real com YOLO, para Windows.
 
 Uso:  python detectar_epi.py [--fonte 0|1|video.mp4|foto.jpg|rtsp://...] [--gpu]
-                             [--exigir capacete colete] [--salvar saida.mp4] [--sem-som]
+                             [--exigir capacete colete] [--salvar saida.mp4] [--sem-som | --som-teste]
 Mais exemplos no README.md desta pasta. Ajustes finos (confiança, intervalo de
 alertas, resolução da câmera...) ficam na seção "Configuração", logo abaixo.
 
@@ -485,7 +485,7 @@ def rodar_video(detector, args, exigir):
         cap = CapturaAoVivo(cap)
 
     registro = RegistroOcorrencias(PASTA_OCORRENCIAS, INTERVALO_ALERTA,
-                                  volume=0.0 if args.sem_som else 1.0)
+                                  volume_do_alerta(args))
     cv2.namedWindow(JANELA, cv2.WINDOW_NORMAL)
 
     fps, t_anterior, pausado, frames_infracao, ultimo_frame = 0.0, None, False, 0, None
@@ -576,8 +576,17 @@ def _ler_argumentos(argv=None) -> argparse.Namespace:
     ap.add_argument("--exigir", nargs="+", default=["capacete", "colete"],
                     choices=["capacete", "colete"], help="quais EPIs são obrigatórios")
     ap.add_argument("--salvar", default=None, help="salva o vídeo/foto com as marcações neste caminho")
-    ap.add_argument("--sem-som", action="store_true", help="desliga o bipe dos alertas")
+    som = ap.add_mutually_exclusive_group()
+    som.add_argument("--sem-som", action="store_true", help="desliga o bipe dos alertas")
+    som.add_argument("--som-teste", action="store_true", help="bipe baixinho (toc a 20%%) para apresentações")
     return ap.parse_args(argv)
+
+
+def volume_do_alerta(args: argparse.Namespace) -> float:
+    """Volume do bipe: 0 com --sem-som, VOLUME_TESTE com --som-teste, senão 1."""
+    if args.sem_som:
+        return 0.0
+    return VOLUME_TESTE if args.som_teste else 1.0
 
 
 def main():

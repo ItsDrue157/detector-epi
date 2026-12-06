@@ -39,6 +39,7 @@ python programa/detectar_epi.py --fonte foto.jpg        # gera foto_epi.jpg
 python programa/detectar_epi.py --fonte "rtsp://usuario:senha@192.168.0.10:554/stream"
 python programa/detectar_epi.py --exigir capacete       # cobra só o capacete
 python programa/detectar_epi.py --sem-som               # sem bipe
+python programa/detectar_epi.py --som-teste             # toc baixinho, para apresentações
 ```
 
 | Tecla | Ação |
