@@ -11,7 +11,7 @@ Os comandos abaixo são rodados da raiz do projeto, mas funcionam de qualquer pa
 | `treinar.py` | re-treina o modelo (na GPU NVIDIA) |
 | `modelos/yolo26s_epi.pt` | modelo de EPI atual (até 29/11/2026 se chamava `modelos/epi.pt`) |
 | `modelos/yolo26n.pt`, `yolo26s.pt` | detectores de pessoa (não apagar) |
-| `tests/` | testes do `coleta.py` |
+| `tests/` | testes do `coleta.py` e do `detectar_epi.py` (rodar com `python -m pytest programa/tests`) |
 
 ## 1. Instalar (uma vez só)
 
@@ -55,11 +55,11 @@ python programa/detectar_epi.py --sem-som               # sem bipe
 | Imagem no modelo | 480 | 640 |
 | Detector de pessoa | `yolo26n`, a cada 3 frames | `yolo26s`, todo frame |
 | Tempo por frame | ~38 ms (~26 FPS, Intel 12ª geração) | ~25 ms (~40 FPS, RTX 5060) |
-| mAP50 no teste | 0,833 | 0,834 |
+| mAP50 no teste (60 fotos, modelo de 28/11) | 0,810 | 0,798 |
 
 Por que o modo CPU é assim (tudo medido):
 
-- **Imagem 480:** 1,45× mais rápido que 640, sem perda no mAP50 (o mAP50-95 do colete cai de 0,68 para 0,62).
+- **Imagem 480:** 1,45× mais rápido que 640, sem perda no mAP50 (no teste: 0,810 em 480 contra 0,798 em 640).
 - **Pessoa com o `yolo26n` a cada 3 frames:** 18 ms contra 48 ms do `yolo26s`, e achou 28 das 30 pessoas que o `yolo26s` achou. O alerta já espera 8 frames, então pular frames não atrapalha.
 - **Captura em thread:** guarda só o frame mais recente, para a imagem não ficar atrasada quando a CPU é mais lenta que a câmera.
 - Descartado: ONNX Runtime na CPU ficou **mais lento** que o PyTorch (72 ms contra 48 ms).
