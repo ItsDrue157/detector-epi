@@ -5,11 +5,11 @@ Por padrão re-treina o modelo atual (modelos/yolo26s_epi.pt) com o dataset
 dados/datasets/dados_treino.yaml (original + fotos de boné, colete e capacete do coleta.py).
 
 Exemplos:
-    python treinar.py --epocas 50                      # re-treino padrão
-    python treinar.py --modelo-base yolo26s.pt         # do zero, a partir do yolo26s (modelos/)
-    python treinar.py --dados meu_dataset/data.yaml    # seu próprio dataset (ex.: exportado do Roboflow)
-    python treinar.py --retomar                        # continua um treino interrompido
-    python treinar.py --log-completo                   # mostra também o log original do YOLO
+    python codigo/treinar.py --epocas 50                      # re-treino padrão
+    python codigo/treinar.py --modelo-base yolo26s.pt         # do zero, a partir do yolo26s (modelos/)
+    python codigo/treinar.py --dados meu_dataset/data.yaml    # seu próprio dataset (ex.: exportado do Roboflow)
+    python codigo/treinar.py --retomar                        # continua um treino interrompido
+    python codigo/treinar.py --log-completo                   # mostra também o log original do YOLO
 
 No fim o melhor modelo vai para modelos/yolo26s_epi.pt (o que estava lá vira
 modelos/yolo26s_epi_backup.pt), aparecem as métricas comparadas com o modelo base e
@@ -379,7 +379,7 @@ def main():
                          project=str(TREINOS), name=args.nome, exist_ok=True, plots=True)
     except KeyboardInterrupt:
         print(amarelo("\n\nTreino interrompido. Para continuar de onde parou:"))
-        print(f"  python treinar.py --nome {args.nome} --retomar")
+        print(f"  python codigo/treinar.py --nome {args.nome} --retomar")
         sys.exit(1)
     duracao_total = duracao(time.time() - t_inicio)
     trainer = getattr(modelo, "trainer", None)
@@ -457,7 +457,7 @@ def main():
     linha_info("Relatório", str(rel.resolve()))
     linha_info("Gráficos", str(pasta_treino.resolve()))
     print("\n" + fraco("  Precisão = poucos alarmes falsos · Recall = poucos EPIs perdidos · mAP = qualidade geral"))
-    print(f"\n  Agora rode:  {negrito('python detectar_epi.py')}\n")
+    print(f"\n  Agora rode:  {negrito('python codigo/detectar_epi.py')}\n")
 
 
 if __name__ == "__main__":

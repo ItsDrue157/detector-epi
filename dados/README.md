@@ -15,11 +15,11 @@ Formato YOLO: cada foto tem um `.txt` com as caixas, de mesmo nome.
 
 Total: 2386 fotos, cada uma com seu arquivo de rótulos. O `capacete/` ainda não tem validação (só um vídeo por cenário foi gravado).
 
-`dados_treino.yaml` junta as quatro pastas para o treino. Ele é gerado pelo `python coleta.py revisar` e é o padrão do `treinar.py`.
+`dados_treino.yaml` junta as quatro pastas para o treino. Ele é gerado pelo `python codigo/coleta.py revisar` e é o padrão do `codigo/treinar.py`.
 
 ## `coleta/`: vídeos brutos (fora do git)
 
-Vídeos gravados com `python coleta.py gravar`, antes da revisão. São grandes e ficam só na máquina que gravou. As fotos aprovadas na revisão vão para `datasets/`.
+Vídeos gravados com `python codigo/coleta.py gravar`, antes da revisão. São grandes e ficam só na máquina que gravou. As fotos aprovadas na revisão vão para `datasets/`.
 
 ## `treinos/`: saídas do YOLO (fora do git)
 
