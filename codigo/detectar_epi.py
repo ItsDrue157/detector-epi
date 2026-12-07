@@ -1,7 +1,7 @@
 """
 Detector de EPI (capacete e colete) em tempo real com YOLO, para Windows.
 
-Uso:  python detectar_epi.py [--fonte 0|1|video.mp4|foto.jpg|rtsp://...] [--gpu]
+Uso:  python codigo/detectar_epi.py [--fonte 0|1|video.mp4|foto.jpg|rtsp://...] [--gpu]
                              [--exigir capacete colete] [--salvar saida.mp4] [--sem-som | --som-teste]
                              [--sem-openvino]
 Mais exemplos no README.md desta pasta. Ajustes finos (confiança, intervalo de
@@ -36,7 +36,7 @@ import cv2
 import numpy as np
 
 # ---- Caminhos (absolutos: os scripts funcionam de qualquer pasta) -------------- #
-RAIZ = Path(__file__).resolve().parent
+RAIZ = Path(__file__).resolve().parent.parent
 DADOS = RAIZ / "dados"
 MODELO_EPI = RAIZ / "modelos" / "yolo26s_epi.pt"
 MODELO_EPI_BACKUP = RAIZ / "modelos" / "yolo26s_epi_backup.pt"
@@ -631,7 +631,7 @@ def volume_do_alerta(args: argparse.Namespace) -> float:
 def main():
     args = _ler_argumentos()
     if not MODELO_EPI.exists():
-        sys.exit(f"Modelo '{_rel(MODELO_EPI)}' não encontrado. Treine primeiro com:  python treinar.py")
+        sys.exit(f"Modelo '{_rel(MODELO_EPI)}' não encontrado. Treine primeiro com:  python codigo/treinar.py")
 
     perfil = escolher_dispositivo(args.gpu, "[AVISO] --gpu pedido, mas nenhuma placa NVIDIA (CUDA) foi encontrada. "
                                             "Rodando na CPU.\n        Confira se instalou com:  ")

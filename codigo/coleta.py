@@ -1,11 +1,11 @@
 """
 Coleta de EPI (colete padrão ou capacete) para re-treinar o modelo.
 
-    python coleta.py gravar [colete|capacete] [camera]   # 1. grava vídeos curtos por cenário
-    python coleta.py revisar [colete|capacete]           # 2. o modelo sugere a caixa e você confere
+    python codigo/coleta.py gravar [colete|capacete] [camera]   # 1. grava vídeos curtos por cenário
+    python codigo/coleta.py revisar [colete|capacete]           # 2. o modelo sugere a caixa e você confere
 
 O EPI padrão é o colete (verde-limão com faixas refletivas). A câmera padrão é a 0
-(outra câmera: python coleta.py gravar capacete 1).
+(outra câmera: python codigo/coleta.py gravar capacete 1).
 
 Os vídeos ficam em dados/coleta/<epi>/videos e as fotos aceitas em dados/datasets/<epi>/.
 Cada foto salva leva as caixas do capacete e do colete. Nenhuma foto entra no dataset
@@ -14,7 +14,7 @@ cenário vai para o treino; os seguintes, para a validação até ela ter ~25%),
 validação nunca tem fotos quase iguais às de treino.
 
 Depois (usa dados/datasets/dados_treino.yaml e modelos/yolo26s_epi.pt por padrão):
-    python treinar.py --epocas 50
+    python codigo/treinar.py --epocas 50
 """
 
 import sys
@@ -196,7 +196,7 @@ def gravar(epi, fonte):
         gravador.release()
     cap.release()
     cv2.destroyAllWindows()
-    print(f"Próximo passo:  python coleta.py revisar {epi}")
+    print(f"Próximo passo:  python codigo/coleta.py revisar {epi}")
 
 
 # --------------------------------------------------------------------------- #
@@ -297,7 +297,7 @@ def revisar(epi):
     VIDEOS, VISTAS, DADOS, NEGATIVO = cfg["videos"], cfg["vistas"], cfg["dados"], cfg["negativo"]
     videos = sorted(VIDEOS.glob("*.mp4")) if VIDEOS.is_dir() else []
     if not videos:
-        sys.exit(f"Nenhum vídeo gravado. Rode antes:  python coleta.py gravar {epi}")
+        sys.exit(f"Nenhum vídeo gravado. Rode antes:  python codigo/coleta.py gravar {epi}")
     vistas = set(VISTAS.read_text(encoding="utf-8").split()) if VISTAS.exists() else set()
 
     from ultralytics import YOLO
@@ -408,7 +408,7 @@ def revisar(epi):
           "dados/datasets/dados_treino.yaml atualizado.")
     if not sair:
         print("Todos os vídeos revisados. Treine com:")
-        print("  python treinar.py --epocas 50")
+        print("  python codigo/treinar.py --epocas 50")
 
 
 if __name__ == "__main__":
