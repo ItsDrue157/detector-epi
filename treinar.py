@@ -28,7 +28,7 @@ from pathlib import Path
 if "--log-completo" not in sys.argv:
     os.environ.setdefault("YOLO_VERBOSE", "False")
 
-from detectar_epi import (EXT_IMAGEM, DATASETS, MODELO_EPI, MODELO_EPI_BACKUP, PROGRAMA, TREINOS,  # noqa: E402
+from detectar_epi import (EXT_IMAGEM, DATASETS, MODELO_EPI, MODELO_EPI_BACKUP, RAIZ, TREINOS,  # noqa: E402
                           YAML_TREINO, categoria_da_classe, escolher_dispositivo, ids_da_categoria)
 
 # ---- Visual do terminal ---------------------------------------------------------- #
@@ -347,8 +347,8 @@ def main():
         dispositivo, disp_nome = perfil["dispositivo"], perfil["nome"]
     pasta_treino = TREINOS / args.nome
     base = Path(args.modelo_base)
-    if not base.exists() and (PROGRAMA / "modelos" / base.name).exists():  # "yolo26s.pt" -> modelos/yolo26s.pt
-        base = PROGRAMA / "modelos" / base.name
+    if not base.exists() and (RAIZ / "modelos" / base.name).exists():  # "yolo26s.pt" -> modelos/yolo26s.pt
+        base = RAIZ / "modelos" / base.name
 
     titulo("Detector de EPI · Treino do modelo")
     linha_info("Dataset", args.dados)

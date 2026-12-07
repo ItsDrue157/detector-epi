@@ -35,8 +35,8 @@ Treino feito em 26/11/2026, numa NVIDIA RTX 5060. Levou 17 minutos e parou na é
 
 ### Metodologia, em resumo
 
-1. Modelo base: YOLO26s já treinado no dataset epi-d4clr (`programa/modelos/yolo26s_epi_backup.pt`).
-2. Coleta de 239 fotos de pessoas de boné com o `coletar_bones.py` (script antigo, depois substituído pelo `programa/coleta.py`). O boné **não** recebe rótulo de capacete, então funciona como exemplo negativo.
+1. Modelo base: YOLO26s já treinado no dataset epi-d4clr (`modelos/yolo26s_epi_backup.pt`).
+2. Coleta de 239 fotos de pessoas de boné com o `coletar_bones.py` (script antigo, depois substituído pelo `coleta.py`). O boné **não** recebe rótulo de capacete, então funciona como exemplo negativo.
 3. Divisão: 192 fotos para treino e 47 para validação.
 4. Treino com o dataset original (1272 imagens de treino) mais as fotos de boné: 1464 imagens. Validação com 276 + 47 = 323 imagens.
 5. Avaliação dos dois modelos no mesmo conjunto de validação.
@@ -77,8 +77,8 @@ Treino feito em 28/11/2026, numa NVIDIA RTX 5060. Levou 18 minutos e parou na é
 
 ### Metodologia, em resumo
 
-1. Modelo base: o modelo do experimento do boné (`programa/modelos/yolo26s_epi_backup.pt` depois deste treino).
-2. Coleta com o `programa/coleta.py`: vídeos por cenário (frente, costas, lado, aberto, braços, pouca luz e sem colete), uma foto a cada 0,5 s, pulando repetidas. Cada foto foi revisada à mão (aceitar, redesenhar ou descartar), com o modelo sugerindo a caixa.
+1. Modelo base: o modelo do experimento do boné (`modelos/yolo26s_epi_backup.pt` depois deste treino).
+2. Coleta com o `coleta.py`: vídeos por cenário (frente, costas, lado, aberto, braços, pouca luz e sem colete), uma foto a cada 0,5 s, pulando repetidas. Cada foto foi revisada à mão (aceitar, redesenhar ou descartar), com o modelo sugerindo a caixa.
 3. 420 fotos: 241 para treino e 179 para validação, separadas **por vídeo** (nunca foto a foto).
 4. Treino com dataset original (1272) + boné (192) + colete padrão (241).
 5. Avaliação dos dois modelos nas mesmas imagens: validação completa, só dataset original e por cenário.
@@ -123,8 +123,8 @@ Treino feito em 28/11/2026, numa NVIDIA RTX 5060. Levou 33 minutos e rodou as 50
 
 ### Metodologia, em resumo
 
-1. Modelo base: o modelo do experimento do colete (`programa/modelos/yolo26s_epi_backup.pt` depois deste treino).
-2. Coleta com o modo capacete do `programa/coleta.py` (`gravar capacete` / `revisar capacete`): frente, costas, lado, cabeça baixa, pouca luz e sem capacete. Cada foto foi revisada à mão e leva as caixas do capacete e do colete. O modelo sugere a caixa olhando também um recorte ampliado da cabeça.
+1. Modelo base: o modelo do experimento do colete (`modelos/yolo26s_epi_backup.pt` depois deste treino).
+2. Coleta com o modo capacete do `coleta.py` (`gravar capacete` / `revisar capacete`): frente, costas, lado, cabeça baixa, pouca luz e sem capacete. Cada foto foi revisada à mão e leva as caixas do capacete e do colete. O modelo sugere a caixa olhando também um recorte ampliado da cabeça.
 3. São 179 fotos, todas no treino (um vídeo por cenário, então nada foi para a validação).
 4. Treino com dataset original (1272) + boné (192) + colete padrão (241) + capacete branco (179).
 5. Avaliação dos dois modelos nas mesmas imagens: validação completa, só dataset original e, por cenário, nas fotos coletadas.

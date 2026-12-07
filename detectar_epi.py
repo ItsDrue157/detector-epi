@@ -7,7 +7,7 @@ Uso:  python detectar_epi.py [--fonte 0|1|video.mp4|foto.jpg|rtsp://...] [--gpu]
 Mais exemplos no README.md desta pasta. Ajustes finos (confiança, intervalo de
 alertas, resolução da câmera...) ficam na seção "Configuração", logo abaixo.
 
-Teclas na janela:  q ou ESC sai  ·  p pausa/continua  ·  s salva um print em programa/ocorrencias/
+Teclas na janela:  q ou ESC sai  ·  p pausa/continua  ·  s salva um print em ocorrencias/
 """
 
 from __future__ import annotations
@@ -36,13 +36,13 @@ import cv2
 import numpy as np
 
 # ---- Caminhos (absolutos: os scripts funcionam de qualquer pasta) -------------- #
-PROGRAMA = Path(__file__).resolve().parent
-DADOS = PROGRAMA.parent / "dados"
-MODELO_EPI = PROGRAMA / "modelos" / "yolo26s_epi.pt"
-MODELO_EPI_BACKUP = PROGRAMA / "modelos" / "yolo26s_epi_backup.pt"
-YOLO26N = PROGRAMA / "modelos" / "yolo26n.pt"
-YOLO26S = PROGRAMA / "modelos" / "yolo26s.pt"
-PASTA_OCORRENCIAS = PROGRAMA / "ocorrencias"
+RAIZ = Path(__file__).resolve().parent
+DADOS = RAIZ / "dados"
+MODELO_EPI = RAIZ / "modelos" / "yolo26s_epi.pt"
+MODELO_EPI_BACKUP = RAIZ / "modelos" / "yolo26s_epi_backup.pt"
+YOLO26N = RAIZ / "modelos" / "yolo26n.pt"
+YOLO26S = RAIZ / "modelos" / "yolo26s.pt"
+PASTA_OCORRENCIAS = RAIZ / "ocorrencias"
 DATASETS = DADOS / "datasets"
 TREINOS = DADOS / "treinos"
 COLETA = DADOS / "coleta"
@@ -544,9 +544,9 @@ def rodar_video(detector, args, exigir):
 
 # ---- Dispositivo e linha de comando ---------------------------------------------- #
 def _rel(caminho) -> str:
-    """Caminho para exibir: relativo a programa/ quando estiver dentro dela."""
+    """Caminho para exibir: relativo à raiz do projeto quando estiver dentro dela."""
     p = Path(caminho)
-    return p.relative_to(PROGRAMA).as_posix() if p.is_relative_to(PROGRAMA) else str(p)
+    return p.relative_to(RAIZ).as_posix() if p.is_relative_to(RAIZ) else str(p)
 
 
 def escolher_dispositivo(gpu: bool, aviso_sem_gpu: str, cor=str) -> dict:
