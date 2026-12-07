@@ -208,10 +208,9 @@ def yolo_falso(monkeypatch):
     FakeYOLO.chamadas = []
     monkeypatch.setitem(sys.modules, "ultralytics", types.SimpleNamespace(YOLO=FakeYOLO))
 
-def perfil_teste(tmp_path, pessoa_a_cada=3, epi_a_cada=1):
+def perfil_teste(tmp_path, pessoa_a_cada=3):
     arq = tmp_path / "pessoa.pt"; arq.write_bytes(b"")
-    return {"dispositivo": "cpu", "imgsz": 480, "modelo_pessoa": arq, "pessoa_a_cada": pessoa_a_cada,
-            "epi_a_cada": epi_a_cada}
+    return {"dispositivo": "cpu", "imgsz": 480, "modelo_pessoa": arq, "pessoa_a_cada": pessoa_a_cada}
 
 def criar_detector(caminho_modelo, perfil, conf_categoria=None):
     # Único ponto que conhece a assinatura do construtor (a Task 4 muda só aqui).
@@ -231,14 +230,6 @@ def test_detector_pessoa_a_cada_n_frames(yolo_falso, tmp_path):
     resultados = [d.detectar(np.zeros((10, 10, 3), np.uint8))[0] for _ in range(4)]
     assert sum("pessoa.pt" in c for c, _ in FakeYOLO.chamadas) == 2              # frames 0 e 3
     assert all(any(u.categoria == "pessoa" for u in r) for r in resultados)      # 1 e 2 reaproveitam
-
-def test_detector_epi_a_cada_n_frames(yolo_falso, tmp_path):
-    d = criar_detector("epi.pt", perfil_teste(tmp_path, pessoa_a_cada=1, epi_a_cada=2))
-    resultados = [d.detectar(np.zeros((10, 10, 3), np.uint8))[0] for _ in range(4)]
-    assert sum("epi.pt" in c for c, _ in FakeYOLO.chamadas) == 2                  # frames 0 e 2
-    assert sum("pessoa.pt" in c for c, _ in FakeYOLO.chamadas) == 4
-    # 1 e 3 reaproveitam as caixas de EPI, sem acumular pessoas de um frame para o outro
-    assert all([u.categoria for u in r] == ["capacete", "sem_capacete", "colete", "pessoa"] for r in resultados)
 
 def test_modelo_com_pessoa_dispensa_auxiliar(yolo_falso, tmp_path):
     d = criar_detector("epi_comperson.pt", perfil_teste(tmp_path))

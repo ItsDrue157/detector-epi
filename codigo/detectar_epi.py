@@ -58,12 +58,11 @@ INTERVALO_ALERTA = 5.0      # segundos mínimos entre dois alertas salvos
 VOLUME_TESTE = 0.2          # volume do --som-teste (0-1)
 FRAMES_CONFIRMACAO = 8      # nº de frames seguidos com infração antes de alertar
 
-# Perfis de hardware. cpu: imagem 480 (mAP50 igual ao 640), EPI a cada 2 frames e pessoa
-# (nano) a cada 3. gpu (RTX série 40 ou 50): imagem 640, EPI e pessoa ("s") em todo frame.
+# Perfis de hardware. cpu: imagem 480 (mAP50 igual ao 640), pessoa (nano) a cada 3 frames.
+# gpu (RTX série 40 ou 50): imagem 640, pessoa ("s") em todo frame.
 PERFIS = {
-    "cpu": {"dispositivo": "cpu", "nome": "CPU", "imgsz": 480, "modelo_pessoa": YOLO26N, "pessoa_a_cada": 3,
-            "epi_a_cada": 2},
-    "gpu": {"dispositivo": "0", "imgsz": 640, "modelo_pessoa": YOLO26S, "pessoa_a_cada": 1, "epi_a_cada": 1},
+    "cpu": {"dispositivo": "cpu", "nome": "CPU", "imgsz": 480, "modelo_pessoa": YOLO26N, "pessoa_a_cada": 3},
+    "gpu": {"dispositivo": "0", "imgsz": 640, "modelo_pessoa": YOLO26S, "pessoa_a_cada": 1},
 }
 
 # Cores (BGR, a ordem do OpenCV)
@@ -325,12 +324,8 @@ class DetectorEPI:
             if self.mapa[i]:
                 print(f"  {i:>2}: {n:<18} -> {self.mapa[i]}")
 
-        # O modelo de EPI roda a cada N frames; nos outros reaproveita as últimas caixas.
-        self.epi_a_cada = max(1, perfil.get("epi_a_cada", 1))
-        self._epis = ([], [])
-
         # Se o modelo de EPI não detecta pessoas, usa um segundo modelo (ex.: COCO) só para isso.
-        # Ele também roda a cada N frames; nos outros reaproveita as últimas caixas.
+        # Ele roda a cada N frames; nos outros reaproveita as últimas caixas.
         self.modelo_pessoa, self.classes_pessoa = None, []
         self.pessoa_a_cada = max(1, perfil["pessoa_a_cada"])
         self._n_frame, self._pessoas = 0, []
@@ -362,23 +357,20 @@ class DetectorEPI:
 
     def detectar(self, frame) -> tuple[list[Deteccao], list[Deteccao]]:
         """Devolve (úteis, outras): úteis são EPIs, "sem EPI" e pessoas; outras, as classes não mapeadas."""
-        if self._n_frame % self.epi_a_cada == 0:
-            uteis, outras = [], []
-            for caixa, conf, classe in self._prever(self.modelo, frame, self.classes_usadas):
-                cat = self.mapa.get(classe)
-                if conf < self.conf_categoria.get(cat, 0.0):
-                    continue
-                d = Deteccao(caixa=caixa, conf=float(conf), categoria=cat or "outra", nome=str(self.nomes[classe]))
-                (uteis if cat else outras).append(d)
-            self._epis = (uteis, outras)
-        uteis, outras = list(self._epis[0]), list(self._epis[1])  # cópias: as pessoas entram só neste frame
+        uteis, outras = [], []
+        for caixa, conf, classe in self._prever(self.modelo, frame, self.classes_usadas):
+            cat = self.mapa.get(classe)
+            if conf < self.conf_categoria.get(cat, 0.0):
+                continue
+            d = Deteccao(caixa=caixa, conf=float(conf), categoria=cat or "outra", nome=str(self.nomes[classe]))
+            (uteis if cat else outras).append(d)
 
         if self.modelo_pessoa is not None:
             if self._n_frame % self.pessoa_a_cada == 0:
                 self._pessoas = [Deteccao(caixa=c, conf=float(cf), categoria="pessoa", nome="person")
                                  for c, cf, _ in self._prever(self.modelo_pessoa, frame, self.classes_pessoa)]
+            self._n_frame += 1
             uteis += self._pessoas
-        self._n_frame += 1
         return uteis, outras
 
 
@@ -560,7 +552,7 @@ def _rel(caminho) -> str:
 def escolher_dispositivo(gpu: bool, aviso_sem_gpu: str, cor=str) -> dict:
     """Perfil "gpu" se pedido e houver NVIDIA (CUDA; feito para RTX série 40 ou 50), senão "cpu".
     Sem GPU, imprime aviso_sem_gpu (pintado por cor) seguido do comando que instala a versão GPU.
-    O perfil traz "dispositivo", "nome" (para exibir), "imgsz", "modelo_pessoa", "pessoa_a_cada" e "epi_a_cada"."""
+    O perfil traz "dispositivo", "nome" (para exibir), "imgsz", "modelo_pessoa" e "pessoa_a_cada"."""
     perfil = dict(PERFIS["cpu"])
     if gpu:
         import torch  # só aqui: quem roda na CPU não paga o custo do import
@@ -648,7 +640,6 @@ def main():
         modelo_epi = preparar_openvino(perfil, MODELO_EPI)
     motor = "OpenVINO" if Path(modelo_epi).is_dir() else "PyTorch"
     print(f"Rodando na {'GPU' if perfil['dispositivo'] != 'cpu' else 'CPU'} ({motor}) · imagem {perfil['imgsz']} · "
-          f"EPI a cada {perfil['epi_a_cada']} frame(s) · "
           f"pessoas: {_rel(perfil['modelo_pessoa'])} a cada {perfil['pessoa_a_cada']} frame(s)")
     detector = DetectorEPI(modelo_epi, perfil, {"capacete": CONF_CAPACETE, "colete": CONF_COLETE})
 
